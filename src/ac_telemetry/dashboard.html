@@ -4,41 +4,133 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AC Telemetry</title>
   <style>
-    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101216; color: #eef1f5; }
-    body { max-width: 1000px; margin: 0 auto; padding: 32px 20px; }
-    header { display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; }
-    h1 { margin:0; font-size: 28px; } .status { color:#67e8a4; font-size:14px; }
-    .grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(170px,1fr)); gap:14px; }
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background:#101216; color: #eef1f5; }
+    body { max-width:1180px; margin:0 auto; padding:32px 20px; }
+    header { display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; }
+    h1 { margin:0; font-size:28px; }.status { color:#67e8a4; font-size:14px; }
+    nav { display:flex; gap:8px; margin-bottom:16px; }
+    button,select { border:1px solid #3a414d; background:#191c22; color:#eef1f5; border-radius:8px; padding:8px 12px; }
+    button { cursor:pointer; }.nav-button.active { background:#67e8a4; color:#101216; border-color:#67e8a4; }
+    .screen.hidden { display:none; }.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:14px; }
     .card { background:#191c22; border:1px solid #2c313b; border-radius:14px; padding:18px; }
     .label { color:#9ca6b7; font-size:12px; text-transform:uppercase; letter-spacing:.08em; }
-    .value { font-size:32px; font-weight:700; margin-top:10px; } .unit { font-size:14px; color:#9ca6b7; }
-    .bar { height:8px; background:#2c313b; border-radius:5px; margin-top:14px; overflow:hidden; }
-    .fill { height:100%; background:#67e8a4; transition:width .15s; }
+    .value { font-size:32px; font-weight:700; margin-top:10px; }.unit { font-size:14px; color:#9ca6b7; }
+    .bar { height:8px; background:#2c313b; border-radius:5px; margin-top:14px; overflow:hidden; }.fill { height:100%; background:#67e8a4; }
+    .toolbar { display:flex; align-items:center; gap:10px; margin:14px 0; }
+    .charts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+    .chart-card { min-width:0; }.chart-wrap { position:relative; height:220px; margin-top:12px; }.chart-wrap canvas { width:100%; height:100%; }
+    #comparePanel { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:14px; }.compare-check { display:flex; align-items:center; gap:6px; color:#c5ccda; }
     footer { color:#717b8b; margin-top:24px; font-size:13px; }
   </style>
 </head>
 <body>
-  <header><h1>AC Telemetry</h1><span class="status">● conectado</span></header>
-  <main class="grid">
-    <section class="card"><div class="label">Velocidad</div><div class="value"><span id="speed">—</span> <span class="unit">km/h</span></div></section>
-    <section class="card"><div class="label">Régimen</div><div class="value"><span id="rpm">—</span> <span class="unit">rpm</span></div></section>
-    <section class="card"><div class="label">Marcha</div><div class="value" id="gear">—</div></section>
-    <section class="card"><div class="label">Combustible</div><div class="value"><span id="fuel">—</span> <span class="unit">L</span></div></section>
-    <section class="card"><div class="label">Acelerador</div><div class="value"><span id="throttle">—</span><span class="unit"> %</span></div><div class="bar"><div id="throttleBar" class="fill"></div></div></section>
-    <section class="card"><div class="label">Freno</div><div class="value"><span id="brake">—</span><span class="unit"> %</span></div><div class="bar"><div id="brakeBar" class="fill"></div></div></section>
-    <section class="card"><div class="label">G lateral</div><div class="value"><span id="latg">—</span><span class="unit"> g</span></div></section>
-    <section class="card"><div class="label">DRS</div><div class="value" id="drs">—</div></section>
-  </main>
-  <footer>Actualización local en tiempo real · packet <span id="packet">—</span></footer>
-  <script>
-    const $ = id => document.getElementById(id);
-    async function update() { try { const t = await fetch('/api/telemetry', {cache:'no-store'}).then(r=>r.json());
-      $('speed').textContent=t.speed_kmh.toFixed(1); $('rpm').textContent=t.rpm.toLocaleString('es-ES'); $('gear').textContent=t.gear;
-      $('fuel').textContent=t.fuel.toFixed(1); $('throttle').textContent=Math.round(t.throttle*100); $('brake').textContent=Math.round(t.brake*100);
-      $('throttleBar').style.width=(t.throttle*100)+'%'; $('brakeBar').style.width=(t.brake*100)+'%'; $('latg').textContent=t.lateral_g.toFixed(2);
-      $('drs').textContent=t.drs?'ACTIVO':'—'; $('packet').textContent=t.packet_id;
-    } catch(e) { document.querySelector('.status').textContent='● sin datos'; } }
-    setInterval(update, 100); update();
-  </script>
+<header><h1>AC Telemetry</h1><span class="status">● conectado</span></header>
+<nav><button id="liveTab" class="nav-button active">En vivo</button><button id="analysisTab" class="nav-button">Análisis</button></nav>
+<main id="liveScreen" class="screen">
+  <section class="grid">
+    <div class="card"><div class="label">Velocidad</div><div class="value"><span id="speed">—</span> <span class="unit">km/h</span></div></div>
+    <div class="card"><div class="label">Régimen</div><div class="value"><span id="rpm">—</span> <span class="unit">rpm</span></div></div>
+    <div class="card"><div class="label">Marcha</div><div class="value" id="gear">—</div></div>
+    <div class="card"><div class="label">Combustible</div><div class="value"><span id="fuel">—</span> <span class="unit">L</span></div></div>
+    <div class="card"><div class="label">Acelerador</div><div class="value"><span id="throttle">—</span><span class="unit"> %</span></div><div class="bar"><div id="throttleBar" class="fill"></div></div></div>
+    <div class="card"><div class="label">Freno</div><div class="value"><span id="brake">—</span><span class="unit"> %</span></div><div class="bar"><div id="brakeBar" class="fill"></div></div></div>
+    <div class="card"><div class="label">G lateral</div><div class="value"><span id="latg">—</span><span class="unit"> g</span></div></div>
+    <div class="card"><div class="label">DRS</div><div class="value" id="drs">—</div></div>
+  </section>
+  <div class="toolbar"><label for="lapSelect">Vuelta:</label><select id="lapSelect"></select><button id="startLap">Nueva vuelta</button><button id="finishLap">Finalizar vuelta</button></div>
+  <section class="charts" id="liveCharts"></section>
+</main>
+<main id="analysisScreen" class="screen hidden">
+  <div class="toolbar"><label for="analysisLap">Vuelta:</label><select id="analysisLap"></select><button id="compareButton">Compare</button></div>
+  <div id="comparePanel" class="card" style="display:none"></div>
+  <section class="charts" id="analysisCharts"></section>
+</main>
+<footer>Actualización local en tiempo real · packet <span id="packet">—</span></footer>
+<script>
+  const $ = id => document.getElementById(id);
+  const liveHistory = { throttle:[], brake:[], rpm:[] }; const maxPoints=300;
+  const colors=['#67e8a4','#60a5fa','#fb7185','#fbbf24','#c084fc','#22d3ee'];
+  let laps=[], compareMode=false;
+  const seriesSpecs=[['throttle','Acelerador',100],['brake','Freno',100],['rpm','Régimen',10000]];
+
+  function createCharts(containerId) {
+    const container=$(containerId); container.innerHTML='';
+    for (const [key,label] of seriesSpecs) {
+      const card=document.createElement('section'); card.className='card chart-card';
+      card.innerHTML=`<div class="label">${label}</div><div class="chart-wrap"><canvas data-key="${key}"></canvas></div>`;
+      container.appendChild(card);
+    }
+  }
+  createCharts('liveCharts'); createCharts('analysisCharts');
+
+  function drawChart(canvas, series) {
+    const rect=canvas.getBoundingClientRect(); if(!rect.width||!rect.height)return;
+    const ratio=window.devicePixelRatio||1; canvas.width=rect.width*ratio; canvas.height=rect.height*ratio;
+    const ctx=canvas.getContext('2d'); ctx.setTransform(ratio,0,0,ratio,0,0);
+    const width=rect.width,height=rect.height,px=12,py=12,pw=width-px*2,ph=height-py*2;
+    ctx.clearRect(0,0,width,height); ctx.strokeStyle='#2c313b'; ctx.lineWidth=1;
+    for(let i=0;i<=4;i++){const y=py+ph*i/4;ctx.beginPath();ctx.moveTo(px,y);ctx.lineTo(width-px,y);ctx.stroke();}
+    for(let s=0;s<series.length;s++){
+      const {name,values,color,maximum}=series[s]; if(values.length<2)continue;
+      ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=2;
+      values.forEach((value,i)=>{const x=px+i/Math.max(1,values.length-1)*pw;const n=Math.max(0,Math.min(1,value/maximum));const y=py+ph*(1-n);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.stroke();
+      ctx.fillStyle=color;ctx.font='bold 11px system-ui';ctx.textAlign='left';ctx.fillText(name,px,py+12+s*14);
+    }
+  }
+
+  function chartSeriesFromLap(lap,key) {
+    const maximum=key==='rpm'?10000:100;
+    const values=(lap?.samples||[]).map(s=>key==='rpm'?s.rpm:key==='throttle'?s.throttle*100:s.brake*100);
+    return {name:lap?.name||'Vuelta',values,color:'#67e8a4',maximum};
+  }
+
+  function drawLive() {
+    const liveSelected=Number($('lapSelect').value);
+    for(const [key,label,maximum] of seriesSpecs){
+      const canvas=$('liveCharts').querySelector(`canvas[data-key="${key}"]`);
+      if(liveSelected && laps.some(l=>l.id===liveSelected)){fetchLap(liveSelected).then(lap=>drawChart(canvas,[{...chartSeriesFromLap(lap,key),maximum}]));}
+      else drawChart(canvas,[{name:'Actual',values:liveHistory[key],color:key==='throttle'?'#67e8a4':key==='brake'?'#fb7185':'#60a5fa',maximum}]);
+    }
+  }
+
+  async function fetchLap(id){const r=await fetch('/api/laps/'+id,{cache:'no-store'});return r.json();}
+  async function refreshLaps(){
+    laps=await fetch('/api/laps',{cache:'no-store'}).then(r=>r.json());
+    const options=laps.map(l=>`<option value="${l.id}">${l.name}</option>`).join('');
+    $('lapSelect').innerHTML=options;$('analysisLap').innerHTML=options;
+    if(laps.length){if(!$('lapSelect').value)$('lapSelect').value=laps[0].id;if(!$('analysisLap').value)$('analysisLap').value=laps[0].id;}
+    const panel=$('comparePanel');panel.innerHTML='';
+    laps.forEach((lap,i)=>{const label=document.createElement('label');label.className='compare-check';label.innerHTML=`<input type="checkbox" value="${lap.id}" ${i<2?'checked':''}> ${lap.name}`;label.querySelector('input').addEventListener('change',drawAnalysis);panel.appendChild(label);});
+    drawLive();drawAnalysis();
+  }
+
+  async function drawAnalysis(){
+    let lapIds=[];
+    if(compareMode)lapIds=[...$('comparePanel').querySelectorAll('input:checked')].map(i=>Number(i.value));
+    else if($('analysisLap').value)lapIds=[Number($('analysisLap').value)];
+    const lapsData=await Promise.all(lapIds.map(fetchLap));
+    for(const [key,label,maximum] of seriesSpecs){
+      const canvas=$('analysisCharts').querySelector(`canvas[data-key="${key}"]`);
+      const series=lapsData.map((lap,i)=>({...chartSeriesFromLap(lap,key),maximum,color:colors[i%colors.length]}));drawChart(canvas,series);
+    }
+  }
+
+  async function update(){
+    try{const t=await fetch('/api/telemetry',{cache:'no-store'}).then(r=>r.json());
+      $('speed').textContent=t.speed_kmh.toFixed(1);$('rpm').textContent=t.rpm.toLocaleString('es-ES');$('gear').textContent=t.gear;$('fuel').textContent=t.fuel.toFixed(1);$('throttle').textContent=Math.round(t.throttle*100);$('brake').textContent=Math.round(t.brake*100);$('throttleBar').style.width=(t.throttle*100)+'%';$('brakeBar').style.width=(t.brake*100)+'%';$('latg').textContent=t.lateral_g.toFixed(2);$('drs').textContent=t.drs?'ACTIVO':'—';$('packet').textContent=t.packet_id;document.querySelector('.status').textContent='● conectado';
+      for(const [key,value] of [['throttle',t.throttle*100],['brake',t.brake*100],['rpm',t.rpm]]){liveHistory[key].push(value);if(liveHistory[key].length>maxPoints)liveHistory[key].shift();}
+      drawLive();
+    }catch(e){document.querySelector('.status').textContent='● sin datos';}
+  }
+
+  $('liveTab').onclick=()=>{ $('liveScreen').classList.remove('hidden');$('analysisScreen').classList.add('hidden');$('liveTab').classList.add('active');$('analysisTab').classList.remove('active');};
+  $('analysisTab').onclick=()=>{ $('analysisScreen').classList.remove('hidden');$('liveScreen').classList.add('hidden');$('analysisTab').classList.add('active');$('liveTab').classList.remove('active');refreshLaps();};
+  $('compareButton').onclick=()=>{compareMode=!compareMode;const panel=$('comparePanel');panel.style.display=compareMode?'flex':'none';drawAnalysis();};
+  $('startLap').onclick=async()=>{await fetch('/api/laps/start',{method:'POST'});refreshLaps();};
+  $('finishLap').onclick=async()=>{const id=$('lapSelect').value;if(id)await fetch('/api/laps/'+id+'/finish',{method:'POST'});refreshLaps();};
+  $('lapSelect').onchange=drawLive;$('analysisLap').onchange=drawAnalysis;
+  window.addEventListener('resize',()=>{drawLive();drawAnalysis();});
+  refreshLaps();setInterval(update,100);setInterval(refreshLaps,3000);update();
+</script>
 </body>
 </html>

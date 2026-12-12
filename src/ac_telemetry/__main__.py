@@ -5,6 +5,7 @@ import argparse
 from .desktop import run_desktop
 from .server import TelemetryServer
 from .source import AssettoCorsaSource, SimulatorSource
+from .laps import LapStore
 
 
 def main() -> None:
@@ -16,10 +17,11 @@ def main() -> None:
     args = parser.parse_args()
 
     source = SimulatorSource() if args.simulate else AssettoCorsaSource()
+    lap_store = LapStore()
     if args.web:
-        TelemetryServer(source, (args.host, args.port)).serve_forever()
+        TelemetryServer(source, (args.host, args.port), lap_store).serve_forever()
     else:
-        run_desktop(source)
+        run_desktop(source, lap_store)
 
 
 if __name__ == "__main__":
