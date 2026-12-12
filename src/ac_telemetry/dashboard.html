@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AC Telemetry</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101216; color: #eef1f5; }
+    body { max-width: 1000px; margin: 0 auto; padding: 32px 20px; }
+    header { display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; }
+    h1 { margin:0; font-size: 28px; } .status { color:#67e8a4; font-size:14px; }
+    .grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(170px,1fr)); gap:14px; }
+    .card { background:#191c22; border:1px solid #2c313b; border-radius:14px; padding:18px; }
+    .label { color:#9ca6b7; font-size:12px; text-transform:uppercase; letter-spacing:.08em; }
+    .value { font-size:32px; font-weight:700; margin-top:10px; } .unit { font-size:14px; color:#9ca6b7; }
+    .bar { height:8px; background:#2c313b; border-radius:5px; margin-top:14px; overflow:hidden; }
+    .fill { height:100%; background:#67e8a4; transition:width .15s; }
+    footer { color:#717b8b; margin-top:24px; font-size:13px; }
+  </style>
+</head>
+<body>
+  <header><h1>AC Telemetry</h1><span class="status">● conectado</span></header>
+  <main class="grid">
+    <section class="card"><div class="label">Velocidad</div><div class="value"><span id="speed">—</span> <span class="unit">km/h</span></div></section>
+    <section class="card"><div class="label">Régimen</div><div class="value"><span id="rpm">—</span> <span class="unit">rpm</span></div></section>
+    <section class="card"><div class="label">Marcha</div><div class="value" id="gear">—</div></section>
+    <section class="card"><div class="label">Combustible</div><div class="value"><span id="fuel">—</span> <span class="unit">L</span></div></section>
+    <section class="card"><div class="label">Acelerador</div><div class="value"><span id="throttle">—</span><span class="unit"> %</span></div><div class="bar"><div id="throttleBar" class="fill"></div></div></section>
+    <section class="card"><div class="label">Freno</div><div class="value"><span id="brake">—</span><span class="unit"> %</span></div><div class="bar"><div id="brakeBar" class="fill"></div></div></section>
+    <section class="card"><div class="label">G lateral</div><div class="value"><span id="latg">—</span><span class="unit"> g</span></div></section>
+    <section class="card"><div class="label">DRS</div><div class="value" id="drs">—</div></section>
+  </main>
+  <footer>Actualización local en tiempo real · packet <span id="packet">—</span></footer>
+  <script>
+    const $ = id => document.getElementById(id);
+    async function update() { try { const t = await fetch('/api/telemetry', {cache:'no-store'}).then(r=>r.json());
+      $('speed').textContent=t.speed_kmh.toFixed(1); $('rpm').textContent=t.rpm.toLocaleString('es-ES'); $('gear').textContent=t.gear;
+      $('fuel').textContent=t.fuel.toFixed(1); $('throttle').textContent=Math.round(t.throttle*100); $('brake').textContent=Math.round(t.brake*100);
+      $('throttleBar').style.width=(t.throttle*100)+'%'; $('brakeBar').style.width=(t.brake*100)+'%'; $('latg').textContent=t.lateral_g.toFixed(2);
+      $('drs').textContent=t.drs?'ACTIVO':'—'; $('packet').textContent=t.packet_id;
+    } catch(e) { document.querySelector('.status').textContent='● sin datos'; } }
+    setInterval(update, 100); update();
+  </script>
+</body>
+</html>
