@@ -1,0 +1,12 @@
+[project]
+name = "ac-telemetry"
+version = "0.1.0"
+description = "Telemetry foundation for Assetto Corsa"
+requires-python = ">=3.11"
+
+[project.scripts]
+ac-telemetry = "ac_telemetry.__main__:main"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+
