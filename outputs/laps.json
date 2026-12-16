@@ -1,0 +1,49 @@
+[
+  {
+    "id": 1,
+    "name": "Vuelta 1",
+    "completed": false,
+    "samples": [
+      {
+        "timestamp": 1797183118.116876,
+        "packet_id": 1,
+        "speed_kmh": 91.80732175972761,
+        "rpm": 9142,
+        "gear": 3,
+        "throttle": 1.0,
+        "brake": 0.0,
+        "steering": 0.344090546222102,
+        "fuel": 57.961654545454536,
+        "lateral_g": 0.7189312920220479,
+        "longitudinal_g": 0.42,
+        "drs": false,
+        "pit_limiter": false,
+        "lap_number": 0,
+        "session_id": 1,
+        "completed_laps": 0,
+        "i_current_time": 2109,
+        "i_last_time": 0,
+        "i_best_time": 29800,
+        "normalized_car_position": 0.07811111111112512,
+        "session": 2,
+        "status": 2,
+        "is_in_pit": false,
+        "track": "monza",
+        "car_model": "ks_ferrari_488_gt3",
+        "track_spline_length": 5793.0,
+        "tyre_core_temperature": [
+          84.6139593186466,
+          86.35099028623344,
+          78.6,
+          83.05272436977681
+        ],
+        "tyre_compound": "MEDIUM"
+      }
+    ],
+    "session_id": 1,
+    "status": 2,
+    "track": "monza",
+    "car_model": "ks_ferrari_488_gt3",
+    "completed_laps": 0
+  }
+]

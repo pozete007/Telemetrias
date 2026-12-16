@@ -1,0 +1,58 @@
+{
+  "metadata": {
+    "id": "183694ac-7cc0-48a7-a21c-e85834f16367",
+    "name": "Sesión 1",
+    "created_at": "2026-12-13T17:53:08.959907+00:00",
+    "track": "monza",
+    "car_model": "ks_ferrari_488_gt3"
+  },
+  "laps": [
+    {
+      "id": 1,
+      "name": "Vuelta 1",
+      "completed": false,
+      "samples": [
+        {
+          "timestamp": 1797184399.3419044,
+          "packet_id": 1,
+          "speed_kmh": 72.0,
+          "rpm": 8536,
+          "gear": 2,
+          "throttle": 0.8554290646573262,
+          "brake": 0.20079296575371364,
+          "steering": 0.38029482417157845,
+          "fuel": 57.81107272727274,
+          "lateral_g": 0.7714274950487887,
+          "longitudinal_g": 0.14844759311467762,
+          "drs": false,
+          "pit_limiter": false,
+          "lap_number": 0,
+          "session_id": 1,
+          "completed_laps": 0,
+          "i_current_time": 10390,
+          "i_last_time": 0,
+          "i_best_time": 29800,
+          "normalized_car_position": 0.38485185185183785,
+          "session": 2,
+          "status": 2,
+          "is_in_pit": false,
+          "track": "monza",
+          "car_model": "ks_ferrari_488_gt3",
+          "track_spline_length": 5793.0,
+          "tyre_core_temperature": [
+            88.39871689348776,
+            89.83397465952892,
+            81.00951558904455,
+            85.75187418241718
+          ],
+          "tyre_compound": "MEDIUM"
+        }
+      ],
+      "session_id": 1,
+      "status": 2,
+      "track": "monza",
+      "car_model": "ks_ferrari_488_gt3",
+      "completed_laps": 0
+    }
+  ]
+}

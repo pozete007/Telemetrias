@@ -8,7 +8,8 @@ Aplicación de escritorio para un sistema de telemetría de Assetto Corsa.
 - Modo simulación para probar el sistema sin tener Assetto Corsa abierto.
 - Aplicación nativa de Windows con ventana de datos en tiempo real.
 - Servidor HTTP opcional con `--web` para futuras integraciones.
-- Gráficas históricas en tiempo real de acelerador, freno y RPM en el escritorio y el dashboard web.
+- Gráficas históricas en tiempo real de acelerador, freno, RPM y marcha en el escritorio y el dashboard web; la marcha se representa como una señal escalonada.
+- Pantalla Track Map con los mapas originales de Assetto Corsa y posición del coche en vivo.
 
 ## Arranque rápido
 

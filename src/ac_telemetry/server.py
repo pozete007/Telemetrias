@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .laps import LapStore
+from .sessions import SessionManager
 from .source import TelemetrySource
 
 
@@ -13,11 +14,11 @@ HTML = Path(__file__).with_name("dashboard.html").read_text(encoding="utf-8")
 
 
 class TelemetryServer:
-    def __init__(self, source: TelemetrySource, address: tuple[str, int], lap_store: LapStore) -> None:
+    def __init__(self, source: TelemetrySource, address: tuple[str, int], lap_store: LapStore,
+                 sessions: SessionManager | None = None) -> None:
         self.source = source
         self.lap_store = lap_store
-        self.lap_store.ensure_active()
-
+        self.sessions = sessions
         parent = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -33,7 +34,10 @@ class TelemetryServer:
             def do_GET(self) -> None:  # noqa: N802
                 if self.path == "/api/telemetry":
                     telemetry = parent.source.read()
-                    parent.lap_store.record(telemetry)
+                    if parent.sessions is not None:
+                        parent.sessions.record_telemetry(telemetry)
+                    else:
+                        parent.lap_store.record_lap(telemetry)
                     self._json(telemetry.to_dict())
                     return
                 if self.path in {"/", "/index.html"}:
@@ -52,21 +56,6 @@ class TelemetryServer:
                     lap = parent.lap_store.get(int(match.group(1)))
                     if lap is None:
                         self.send_error(404)
-                    else:
-                        self._json(lap)
-                    return
-                self.send_error(404)
-
-            def do_POST(self) -> None:  # noqa: N802
-                if self.path == "/api/laps/start":
-                    lap = parent.lap_store.start_lap()
-                    self._json(lap)
-                    return
-                match = re.match(r"^/api/laps/(\d+)/finish$", self.path)
-                if match:
-                    lap = parent.lap_store.finish_lap(int(match.group(1)))
-                    if lap is None:
-                        self._json({"error": "No hay una vuelta activa"}, 404)
                     else:
                         self._json(lap)
                     return

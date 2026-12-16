@@ -9,14 +9,17 @@ from typing import Iterable
 class LapStore:
     """Persists completed and in-progress laps as individual JSON records."""
 
-    def __init__(self, path: str | Path | None = None) -> None:
+    def __init__(self, path: str | Path | None = None, metadata: dict[str, object] | None = None) -> None:
         if path is None:
             path = Path(__file__).resolve().parents[2] / "outputs" / "laps.json"
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._laps: list[dict[str, object]] = []
+        self.metadata = metadata
         self._current_id: int | None = None
+        self._tracked_lap_number: int | None = None
+        self._tracked_session_id: tuple[int, int, str, str] | None = None
         self._load()
 
     def _load(self) -> None:
@@ -26,13 +29,27 @@ class LapStore:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
             if isinstance(payload, list):
                 self._laps = [lap for lap in payload if isinstance(lap, dict)]
+            elif isinstance(payload, dict):
+                laps = payload.get("laps")
+                if isinstance(laps, list):
+                    self._laps = [lap for lap in laps if isinstance(lap, dict)]
+                if self.metadata is None and isinstance(payload.get("metadata"), dict):
+                    self.metadata = dict(payload["metadata"])
         except (json.JSONDecodeError, OSError):
             self._laps = []
 
     def _save(self) -> None:
         temporary = self.path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(self._laps, ensure_ascii=False, indent=2), encoding="utf-8")
+        payload: object = self._laps
+        if self.metadata is not None:
+            payload = {"metadata": self.metadata, "laps": self._laps}
+        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         temporary.replace(self.path)
+
+    def set_metadata(self, metadata: dict[str, object]) -> None:
+        with self._lock:
+            self.metadata = dict(metadata)
+            self._save()
 
     def ensure_active(self) -> dict[str, object]:
         with self._lock:
@@ -54,17 +71,13 @@ class LapStore:
             return lap.copy()
 
     def record(self, telemetry: object) -> dict[str, object]:
-        with self._lock:
-            lap = self.ensure_active()
-            lap_id = int(lap["id"])
-            stored = next(item for item in self._laps if int(item["id"]) == lap_id)
-            samples = stored.setdefault("samples", [])
-            if hasattr(telemetry, "to_dict"):
-                samples.append(telemetry.to_dict())
-            elif isinstance(telemetry, dict):
-                samples.append(dict(telemetry))
-            self._save()
-            return lap
+        if isinstance(telemetry, dict):
+            lap_number = telemetry.get("lap_number")
+            session_id = telemetry.get("session_id")
+        else:
+            lap_number = getattr(telemetry, "lap_number", None)
+            session_id = getattr(telemetry, "session_id", None)
+        return self.record_lap(telemetry, lap_number=int(lap_number or 0), session_id=int(session_id or 0))
 
     def finish_lap(self, lap_id: int | None = None) -> dict[str, object] | None:
         with self._lock:
@@ -80,6 +93,7 @@ class LapStore:
             return lap.copy() if lap is not None else None
 
     def list_laps(self) -> list[dict[str, object]]:
+        """Return laps newest first."""
         with self._lock:
             return [{"id": lap["id"], "name": lap["name"], "completed": lap["completed"],
                      "sample_count": len(lap.get("samples", []))} for lap in reversed(self._laps)]
@@ -91,3 +105,85 @@ class LapStore:
 
     def get_many(self, lap_ids: Iterable[int]) -> list[dict[str, object]]:
         return [lap for lap_id in lap_ids if (lap := self.get(lap_id)) is not None]
+
+    def record_lap(self, telemetry: object, lap_number: int | None = None, session_id: int | None = None) -> dict[str, object]:
+        with self._lock:
+            if isinstance(telemetry, dict):
+                completed = int(telemetry.get("completed_laps", telemetry.get("lap_number", lap_number or 0)))
+                session_id = int(telemetry.get("session_id", telemetry.get("session", session_id or 0)))
+                status = int(telemetry.get("status", 0))
+                track = str(telemetry.get("track", ""))
+                car_model = str(telemetry.get("car_model", ""))
+            else:
+                completed = int(getattr(telemetry, "completed_laps", getattr(telemetry, "lap_number", lap_number or 0)))
+                session_id = int(getattr(telemetry, "session_id", getattr(telemetry, "session", session_id or 0)))
+                status = int(getattr(telemetry, "status", 0))
+                track = str(getattr(telemetry, "track", ""))
+                car_model = str(getattr(telemetry, "car_model", ""))
+
+            session_key = (session_id, status, track, car_model)
+            session_changed = self._tracked_session_id is not None and session_key != self._tracked_session_id
+            lap_restarted = self._tracked_lap_number is not None and completed < self._tracked_lap_number
+
+            if session_changed:
+                if self._current_id is not None:
+                    lap = next((item for item in self._laps if int(item["id"]) == self._current_id), None)
+                    if lap is not None:
+                        lap["completed"] = False
+                        lap["incomplete"] = True
+                        self._save()
+                    self._current_id = None
+                lap = self.start_lap(f"Vuelta {completed + 1}")
+            elif lap_restarted:
+                if self._current_id is not None:
+                    lap = next((item for item in self._laps if int(item["id"]) == self._current_id), None)
+                    if lap is not None:
+                        lap["completed"] = False
+                        lap["incomplete"] = True
+                        self._save()
+                    self._current_id = None
+                lap = self.start_lap(f"Vuelta {completed + 1}")
+            elif self._tracked_lap_number is not None and completed > self._tracked_lap_number:
+                if self._current_id is not None:
+                    lap = next((item for item in self._laps if int(item["id"]) == self._current_id), None)
+                    if lap is not None:
+                        lap["completed"] = True
+                        lap["incomplete"] = False
+                        lap["completed_laps"] = self._tracked_lap_number
+                        self._save()
+                    self._current_id = None
+                lap = self.start_lap(f"Vuelta {completed + 1}")
+            else:
+                lap = self.ensure_active()
+
+            self._tracked_lap_number = completed
+            self._tracked_session_id = session_key
+
+            lap_id = int(lap["id"])
+            stored = next(item for item in self._laps if int(item["id"]) == lap_id)
+            stored.setdefault("session_id", session_id)
+            stored.setdefault("status", status)
+            stored.setdefault("track", track)
+            stored.setdefault("car_model", car_model)
+            stored.setdefault("completed_laps", completed)
+            samples = stored.setdefault("samples", [])
+            if hasattr(telemetry, "to_dict"):
+                sample = telemetry.to_dict()
+            elif isinstance(telemetry, dict):
+                sample = dict(telemetry)
+            else:
+                sample = {"telemetry": str(telemetry)}
+
+            packet_id = sample.get("packet_id")
+            timestamp = sample.get("timestamp")
+            has_identity = packet_id is not None or timestamp is not None
+            duplicate = has_identity and any(
+                isinstance(previous, dict)
+                and previous.get("packet_id") == packet_id
+                and previous.get("timestamp") == timestamp
+                for previous in samples
+            )
+            if not duplicate:
+                samples.append(sample)
+                self._save()
+            return lap

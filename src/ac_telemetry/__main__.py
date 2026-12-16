@@ -5,7 +5,7 @@ import argparse
 from .desktop import run_desktop
 from .server import TelemetryServer
 from .source import AssettoCorsaSource, SimulatorSource
-from .laps import LapStore
+from .sessions import SessionManager
 
 
 def main() -> None:
@@ -17,11 +17,20 @@ def main() -> None:
     args = parser.parse_args()
 
     source = SimulatorSource() if args.simulate else AssettoCorsaSource()
-    lap_store = LapStore()
+    sessions = SessionManager()
+    if not sessions.list_sessions():
+        sessions.create_session("Sesión 1")
+    elif sessions.active_lap_store is None:
+        sessions.create_session("Sesión 1")
     if args.web:
-        TelemetryServer(source, (args.host, args.port), lap_store).serve_forever()
+        try:
+            TelemetryServer(source, (args.host, args.port), sessions.viewed_lap_store, sessions).serve_forever()
+        finally:
+            close_source = getattr(source, "close", None)
+            if callable(close_source):
+                close_source()
     else:
-        run_desktop(source, lap_store)
+        run_desktop(source, sessions.viewed_lap_store, sessions)
 
 
 if __name__ == "__main__":
