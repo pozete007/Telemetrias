@@ -97,16 +97,48 @@ def test_manual_samples_without_identity_are_not_deduplicated(tmp_path) -> None:
     assert len(store.get(int(lap["id"]))["samples"]) == 2
 
 
-def test_simulator_lap_records_split_and_persist(tmp_path) -> None:
-    from ac_telemetry.source import SimulatorSource
-
-    source_sim = SimulatorSource()
+def test_simulated_speed_resets_and_overlays_complete_laps(tmp_path, monkeypatch) -> None:
+    simulator = SimulatorSource()
     store = LapStore(tmp_path / "laps.json")
-    store.record_lap(source_sim.read())
-    for telemetry in (source_sim.read(), source_sim.read()):
-        store.record_lap(telemetry)
-    assert len(store.list_laps()) >= 1
-    assert any(lap["completed"] is False for lap in store.list_laps())
+    app = object.__new__(TelemetryApp)
+    app._history = {}
+    app._live_lap_id = None
+    expected = {}
+    # Cross the finish line three times, including the simulator's repeating lap.
+    for elapsed in (0, 6, 26.9, 27.1, 33, 52.4, 52.6, 60, 77.2, 77.4):
+        monkeypatch.setattr(source.time, "monotonic", lambda: simulator.started + elapsed)
+        telemetry = simulator.read()
+        lap_id = store.record_lap(telemetry)["id"]
+        app._update_history(telemetry, lap_id)
+        expected.setdefault(lap_id, []).append((telemetry.normalized_car_position, telemetry.speed_kmh))
+        assert app._history["speed"] == expected[lap_id]
+        assert [x for x, _ in app._history["speed"]] == [x for x, _ in app._history["rpm"]]
+
+    app.lap_store = LapStore(store.path)
+    assert [lap["completed"] for lap in app.lap_store.list_laps()] == [False, True, True, True]
+    app._compare_mode = SimpleNamespace(get=lambda: False)
+    app._selected_lap_id = SimpleNamespace(get=lambda: "2")
+    assert app._analysis_series("speed") == [("Vuelta 2", expected[2], app.LAP_COLORS[0])]
+
+    app._compare_mode = SimpleNamespace(get=lambda: True)
+    app._lap_checks = {1: SimpleNamespace(get=lambda: True), 2: SimpleNamespace(get=lambda: False),
+                       3: SimpleNamespace(get=lambda: True)}
+    assert app._analysis_series("speed") == [
+        ("Vuelta 1", expected[1], app.LAP_COLORS[0]),
+        ("Vuelta 3", expected[3], app.LAP_COLORS[1]),
+    ]
+
+
+def test_live_speed_keeps_start_of_long_lap() -> None:
+    app = object.__new__(TelemetryApp)
+    app._history = {}
+    app._live_lap_id = None
+    sample = SimulatorSource().read()
+    for index in range(2001):
+        sample.normalized_car_position = index / 2001
+        app._update_history(sample, 1)
+    assert len(app._history["speed"]) == 2001
+    assert app._history["speed"][0] == (0.0, sample.speed_kmh)
 
 
 def test_analysis_series_overlays_selected_laps(tmp_path) -> None:

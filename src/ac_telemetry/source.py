@@ -362,6 +362,8 @@ class AssettoCorsaSource:
                 gear=self._read_int(physics, _PhysicsPage.gear.offset),
                 throttle=self._read_float(physics, _PhysicsPage.gas.offset),
                 brake=self._read_float(physics, _PhysicsPage.brake.offset),
+                # SPageFilePhysics.steerAngle is the native AC value in radians;
+                # presentation layers convert it to degrees for the chart.
                 steering=self._read_float(physics, _PhysicsPage.steerAngle.offset),
                 fuel=self._read_float(physics, _PhysicsPage.fuel.offset),
                 lateral_g=self._read_float(physics, _PhysicsPage.accG.offset + 8),
