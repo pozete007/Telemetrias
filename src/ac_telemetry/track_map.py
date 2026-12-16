@@ -43,13 +43,15 @@ class MapTransform:
         return transform
 
     def world_to_pixel(self, x: float, z: float) -> tuple[float, float]:
-        px = (x - self.x_offset) * self.scale_factor + self.margin
-        py = self.height - ((z - self.z_offset) * self.scale_factor + self.margin)
+        # Offsets already include the map margin. Scale is metres per pixel;
+        # positive world Z points down the PNG.
+        px = (x + self.x_offset) / self.scale_factor
+        py = (z + self.z_offset) / self.scale_factor
         return px, py
 
     def pixel_to_world(self, px: float, py: float) -> tuple[float, float]:
-        x = (px - self.margin) / self.scale_factor + self.x_offset
-        z = (self.height - py - self.margin) / self.scale_factor + self.z_offset
+        x = px * self.scale_factor - self.x_offset
+        z = py * self.scale_factor - self.z_offset
         return x, z
 
 
@@ -156,16 +158,20 @@ class TrackMapLocator:
 class TrackMapView(ttk.Frame):
     """Responsive original track map with a real-time car marker."""
 
+    # Normalized waypoints along Monza's racing line, starting at the timing line.
     _SIMULATED_MONZA_ROUTE = (
-        (0.22, 0.96), (0.13, 0.96), (0.06, 0.92), (0.02, 0.85),
-        (0.02, 0.72), (0.05, 0.48), (0.08, 0.36), (0.11, 0.34),
-        (0.11, 0.30), (0.10, 0.26), (0.13, 0.19), (0.19, 0.14),
-        (0.29, 0.11), (0.52, 0.09), (0.67, 0.08), (0.73, 0.06),
-        (0.78, 0.03), (0.88, 0.01), (0.96, 0.04), (0.99, 0.10),
-        (0.99, 0.16), (0.96, 0.20), (0.86, 0.26), (0.74, 0.32),
-        (0.62, 0.39), (0.50, 0.47), (0.40, 0.55), (0.35, 0.61),
-        (0.34, 0.66), (0.31, 0.70), (0.28, 0.77), (0.26, 0.87),
-        (0.24, 0.95), (0.22, 0.96),
+        (0.0200, 0.7759), (0.0836, 0.3665), (0.0903, 0.3571), (0.1145, 0.3509),
+        (0.1214, 0.3424), (0.0992, 0.2778), (0.1031, 0.2156), (0.1172, 0.1819),
+        (0.1480, 0.1485), (0.1768, 0.1290), (0.2127, 0.1123), (0.2537, 0.0987),
+        (0.3011, 0.0885), (0.3950, 0.0795), (0.6374, 0.0710), (0.6535, 0.0672),
+        (0.6703, 0.0533), (0.6860, 0.0475), (0.8757, 0.0118), (0.9118, 0.0095),
+        (0.9419, 0.0163), (0.9628, 0.0309), (0.9725, 0.0513), (0.9854, 0.1370),
+        (0.9824, 0.1491), (0.9725, 0.1593), (0.9482, 0.1708), (0.7739, 0.2266),
+        (0.6910, 0.2583), (0.3561, 0.4291), (0.3330, 0.4454), (0.3223, 0.4907),
+        (0.2818, 0.5252), (0.2664, 0.5534), (0.2043, 0.9426), (0.1986, 0.9610),
+        (0.1873, 0.9746), (0.1725, 0.9834), (0.1547, 0.9887), (0.1129, 0.9886),
+        (0.0700, 0.9744), (0.0386, 0.9500), (0.0242, 0.9251), (0.0180, 0.8940),
+        (0.0200, 0.7759),
     )
 
     def __init__(self, master, locator: TrackMapLocator | None = None) -> None:
@@ -262,14 +268,12 @@ class TrackMapView(ttk.Frame):
             resized = self._original_image.resize(display_size, Image.Resampling.LANCZOS)
             self._display_image = ImageTk.PhotoImage(resized, master=self)
             self._scaled_size = display_size
-        center_x = self.canvas.winfo_width() / 2
-        center_y = self.canvas.winfo_height() / 2
-        left = center_x - display_size[0] / 2
-        top = center_y - display_size[1] / 2
-        self.canvas.create_image(center_x, center_y, image=self._display_image)
+        left = (self.canvas.winfo_width() - display_size[0]) // 2
+        top = (self.canvas.winfo_height() - display_size[1]) // 2
+        self.canvas.create_image(left, top, anchor="nw", image=self._display_image)
         if self._map_position is not None:
-            marker_x = left + self._map_position[0] * self._scale
-            marker_y = top + self._map_position[1] * self._scale
+            marker_x = left + self._map_position[0] * display_size[0] / image_width
+            marker_y = top + self._map_position[1] * display_size[1] / image_height
             radius = 8
             self.canvas.create_oval(marker_x - radius, marker_y - radius, marker_x + radius, marker_y + radius,
                                    fill="#ff3b30", outline="#ffffff", width=2)
