@@ -6,6 +6,11 @@
   <style>
     :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#101216;color:#eef1f5}body{max-width:1180px;margin:auto;padding:32px 20px}header{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}h1{margin:0;font-size:28px}.status{color:#67e8a4}nav,.toolbar{display:flex;align-items:center;gap:10px;margin-bottom:16px}button,select{border:1px solid #3a414d;background:#191c22;color:#eef1f5;border-radius:8px;padding:8px 12px}button{cursor:pointer}.active{background:#67e8a4!important;color:#101216!important}.screen.hidden{display:none}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}.card{background:#191c22;border:1px solid #2c313b;border-radius:14px;padding:18px}.label{color:#9ca6b7;font-size:12px;text-transform:uppercase}.value{font-size:32px;font-weight:700;margin-top:10px}.unit{font-size:14px;color:#9ca6b7}.bar{height:8px;background:#2c313b;border-radius:5px;margin-top:14px}.fill{height:100%;background:#67e8a4}.charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.chart-wrap{height:220px;margin-top:12px}.chart-wrap canvas{width:100%;height:100%}#comparePanel{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}.compare-check{display:flex;align-items:center;gap:6px}footer{color:#717b8b;margin-top:24px;font-size:13px}.tyre-screen{max-width:760px;margin:0 auto;text-align:center}.tyre-screen svg{width:min(520px,90vw);height:auto}.tyre-screen text{fill:#101216;font-family:system-ui;font-weight:800;font-size:18px}.compound{margin-top:6px;color:#67e8a4;font-size:14px;font-weight:800}.tyre-legend{display:flex;justify-content:center;gap:18px;flex-wrap:wrap}.tyre-legend span{display:flex;align-items:center;gap:7px;color:#c5ccda;font-size:12px}.tyre-legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
     .charts{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+    .toolbar{flex-wrap:wrap}
+    .reset-zoom{margin-left:auto}
+    .chart-wrap canvas{touch-action:pan-y;user-select:none}
+    .chart-wrap canvas.zoomed{cursor:grab}
+    .chart-wrap canvas.zoomed:active{cursor:grabbing}
   </style>
 </head>
 <body>
@@ -22,11 +27,11 @@
 <div class="card"><div class="label">G lateral</div><div class="value"><span id="latg">—</span><span class="unit"> g</span></div></div>
 <div class="card"><div class="label">DRS</div><div class="value" id="drs">—</div></div>
 </section>
-<div class="toolbar"><label for="lapSelect">Vuelta:</label><select id="lapSelect"></select><span>Detección automática</span></div>
+<div class="toolbar"><label for="lapSelect">Vuelta:</label><select id="lapSelect"></select><span>Detección automática</span><button class="reset-zoom" id="liveResetZoom">Reset Zoom</button></div>
 <section class="charts" id="liveCharts"></section>
 </main>
 <main id="analysisScreen" class="screen hidden">
-<div class="toolbar"><label for="analysisLap">Vuelta:</label><select id="analysisLap"></select><button id="compareButton">Compare</button></div>
+<div class="toolbar"><label for="analysisLap">Vuelta:</label><select id="analysisLap"></select><button id="compareButton">Compare</button><button class="reset-zoom" id="analysisResetZoom">Reset Zoom</button></div>
 <div id="comparePanel" class="card" style="display:none"></div>
 <section class="charts" id="analysisCharts"></section>
 </main>
@@ -47,22 +52,211 @@
 <footer>Actualización local en tiempo real · packet <span id="packet">—</span></footer>
 <script>
 const $=id=>document.getElementById(id),colors=['#67e8a4','#60a5fa','#fb7185','#fbbf24','#c084fc','#22d3ee'];
-let laps=[],compareMode=false;const liveHistory={throttle:[],brake:[],rpm:[],gear:[]};const checkedLapIds=new Set();let checkedLapIdsInitialized=false;
-const specs=[['throttle','Acelerador',100],['brake','Freno',100],['rpm','Régimen',10000],['gear','Marcha',9]];
-const seriesColors={throttle:'#67e8a4',brake:'#fb7185',rpm:'#60a5fa',gear:'#c084fc'};
-function createCharts(){for(const containerId of ['liveCharts','analysisCharts']){const container=$(containerId);for(const [key,label] of specs){const card=document.createElement('div');card.className='card';const title=document.createElement('div');title.className='label';title.textContent=label;const wrap=document.createElement('div');wrap.className='chart-wrap';const canvas=document.createElement('canvas');canvas.dataset.key=key;wrap.appendChild(canvas);card.append(title,wrap);container.appendChild(card)}}}
+let laps=[],compareMode=false;const checkedLapIds=new Set();let checkedLapIdsInitialized=false;
+const specs=[
+  ['speed','Speed (km/h)',360],['steering','Steering Angle (°)',45],
+  ['throttle','Acelerador',100],['brake','Freno',100],['rpm','Régimen',10000],['gear','Marcha',9]
+];
+const seriesColors={speed:'#22d3ee',steering:'#f59e0b',throttle:'#67e8a4',brake:'#fb7185',rpm:'#60a5fa',gear:'#c084fc'};
+let liveLap={id:null,name:'Actual',samples:[]}, selectedLiveLap=null, updating=false;
+const plotLeft=27,plotRight=8;
+
+class ChartViewport {
+  constructor(){this.reset()}
+  reset(){this.start=0;this.span=1}
+  moveTo(start){this.start=Math.max(0,Math.min(1-this.span,start))}
+  zoom(anchor,zoomIn){
+    anchor=Math.max(0,Math.min(1,anchor));
+    const oldSpan=this.span;
+    this.span=Math.max(.01,Math.min(1,oldSpan*(zoomIn ? 0.8 : 1.25)));
+    this.moveTo(this.start+anchor*(oldSpan-this.span));
+  }
+}
+
+function bindChartNavigation(canvas,view,redraw,reset){
+  let drag=null;
+  const plotWidth=()=>Math.max(1,canvas.clientWidth-plotLeft-plotRight);
+  canvas.addEventListener('wheel',event=>{
+    event.preventDefault();
+    if(!event.deltaY)return;
+    drag=null;
+    const x=event.clientX-canvas.getBoundingClientRect().left-plotLeft;
+    view.zoom(x/plotWidth(),event.deltaY<0);
+    redraw();
+  },{passive:false});
+  canvas.addEventListener('pointerdown',event=>{
+    if(event.button!==0||view.span===1)return;
+    canvas.setPointerCapture(event.pointerId);
+    drag={id:event.pointerId,x:event.clientX,start:view.start};
+  });
+  canvas.addEventListener('pointermove',event=>{
+    if(!drag||drag.id!==event.pointerId)return;
+    view.moveTo(drag.start-(event.clientX-drag.x)*view.span/plotWidth());
+    redraw();
+  });
+  function stopDrag(event){
+    if(drag?.id===event.pointerId)drag=null;
+  }
+  canvas.addEventListener('pointerup',stopDrag);
+  canvas.addEventListener('pointercancel',stopDrag);
+  canvas.addEventListener('lostpointercapture',stopDrag);
+  canvas.addEventListener('dblclick',reset);
+}
+
+function createCharts(){
+  for(const tab of ['live','analysis']){
+    const container=$(tab+'Charts'),view=new ChartViewport(),canvases=[];
+    // Repaint the cached series without fetching laps on every pointer movement.
+    function redraw(){
+      for(const canvas of canvases)drawChart(canvas,canvas.series);
+    }
+    function reset(){view.reset();redraw()}
+    $(tab+'ResetZoom').onclick=reset;
+    for(const [key,label] of specs){
+      const card=document.createElement('div');card.className='card';
+      const title=document.createElement('div');title.className='label';title.textContent=label;
+      const wrap=document.createElement('div');wrap.className='chart-wrap';
+      const canvas=document.createElement('canvas');
+      canvas.dataset.key=key;
+      canvas.viewport=view;
+      canvas.series=[];
+      canvases.push(canvas);
+      bindChartNavigation(canvas,view,redraw,reset);
+      wrap.appendChild(canvas);card.append(title,wrap);container.appendChild(card);
+    }
+  }
+}
 function gearLabel(gear){if(gear===0)return 'R';if(gear===1)return 'N';return gear>1?String(gear-1):String(gear)}
-function lapSeries(lap,key){const samples=Array.isArray(lap.samples)?lap.samples:[];const values=samples.filter(sample=>sample&&typeof sample==='object').map((sample,index)=>{const position=Number.isFinite(Number(sample.normalized_car_position))?Number(sample.normalized_car_position):index/Math.max(1,samples.length-1);let measured=Number(sample[key]??0);if(key==='throttle'||key==='brake')measured*=100;return [Math.max(0,Math.min(1,position)),measured]});values.sort((a,b)=>a[0]-b[0]);return {name:lap.name,values}}
-function drawChart(canvas,series){if(!canvas)return;const width=canvas.clientWidth||220,height=canvas.clientHeight||220,dpr=window.devicePixelRatio||1;canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);const context=canvas.getContext('2d');context.setTransform(dpr,0,0,dpr,0,0);context.clearRect(0,0,width,height);const gearChart=canvas.dataset.key==='gear';let maximum=series[0]?.maximum||100;if(gearChart){maximum=Math.max(2,...series.flatMap(item=>item.values.map(value=>Array.isArray(value)?Number(value[1]):Number(value))).filter(Number.isFinite));maximum=Math.ceil(maximum)}const left=gearChart?27:8,right=8,top=8,bottom=8,plotWidth=width-left-right,plotHeight=height-top-bottom;context.strokeStyle='#2c313b';context.lineWidth=1;const ticks=gearChart?Array.from({length:maximum+1},(_,index)=>index):[0,.25,.5,.75,1];for(const tick of ticks){const y=gearChart?top+plotHeight*(1-tick/maximum):top+plotHeight*tick;context.beginPath();context.moveTo(left,y);context.lineTo(width-right,y);context.stroke();if(gearChart){context.fillStyle='#9ca6b7';context.font='9px system-ui';context.textAlign='left';context.textBaseline='middle';context.fillText(gearLabel(tick),2,y)}}for(const [seriesIndex,item] of series.entries()){if(item.values.length<2)continue;context.beginPath();let previousY=null;item.values.forEach((value,index)=>{const position=Array.isArray(value)?Math.max(0,Math.min(1,Number(value[0]))):index/Math.max(1,item.values.length-1);const measured=Array.isArray(value)?Number(value[1]):Number(value);const x=left+position*plotWidth,y=top+plotHeight*(1-Math.max(0,Math.min(1,measured/maximum)));if(index===0)context.moveTo(x,y);else{if(gearChart)context.lineTo(x,previousY);context.lineTo(x,y)}previousY=y});context.strokeStyle=item.color||colors[seriesIndex%colors.length];context.lineWidth=2;context.stroke();context.fillStyle=context.strokeStyle;context.font='bold 10px system-ui';context.textAlign='left';context.textBaseline='top';context.fillText(item.name,left+4,10+seriesIndex*14)}}
+function lapSeries(lap,key){
+  const samples=Array.isArray(lap.samples)?lap.samples:[];
+  const values=[],field=key==='speed'?'speed_kmh':key;
+  for(const [index,sample] of samples.entries()){
+    if(!sample||typeof sample!=='object')continue;
+    const raw=Number(sample.normalized_car_position);
+    const position=Number.isFinite(raw)?Math.max(0,Math.min(1,raw)):index/Math.max(1,samples.length-1);
+    // Older recordings can contain additional crossings of the finish line.
+    if(key==='speed'&&values.length&&position<values.at(-1)[0]-.5)break;
+    let measured=Number(sample[field]??0);
+    if(key==='steering')measured*=180/Math.PI;
+    if(key==='throttle'||key==='brake')measured*=100;
+    values.push([position,measured]);
+  }
+  values.sort((a,b)=>a[0]-b[0]);
+  return {name:lap.name,values};
+}
+function drawChart(canvas,series){
+  if(!canvas)return;
+  canvas.series=series;
+  const {start,span}=canvas.viewport;
+  canvas.classList.toggle('zoomed',span<1);
+  const width=canvas.clientWidth||220,height=canvas.clientHeight||220,dpr=window.devicePixelRatio||1;
+  canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
+  const context=canvas.getContext('2d');
+  context.setTransform(dpr,0,0,dpr,0,0);
+  const key=canvas.dataset.key;
+  const gearChart=key==='gear',speedChart=key==='speed',steeringChart=key==='steering';
+  let maximum=series[0]?.maximum||(speedChart?360:100);
+  if(gearChart||speedChart||steeringChart){
+    if(gearChart)maximum=2;
+    for(const item of series)for(const [,value] of item.values){
+      if(Number.isFinite(value))maximum=Math.max(maximum,steeringChart?Math.abs(value):value);
+    }
+    if(speedChart)maximum=Math.ceil(maximum/40)*40;
+    if(gearChart)maximum=Math.ceil(maximum);
+  }
+  const showDistance=speedChart||span<1;
+  const left=plotLeft,right=plotRight,top=8,bottom=showDistance?24:8;
+  const plotWidth=width-left-right,plotHeight=height-top-bottom;
+  context.strokeStyle='#2c313b';context.lineWidth=1;
+  context.fillStyle='#9ca6b7';context.font='9px system-ui';context.textBaseline='middle';
+  const divisions=gearChart?maximum:4;
+  for(let i=0;i<=divisions;i++){
+    const y=top+plotHeight*(1-i/divisions);
+    context.strokeStyle=steeringChart&&i===2?'#667085':'#2c313b';
+    context.beginPath();context.moveTo(left,y);context.lineTo(width-right,y);context.stroke();
+    if(gearChart||speedChart)context.fillText(gearChart?gearLabel(i):String(maximum*i/divisions),2,y);
+  }
+  if(showDistance){
+    const digits=span===1?0:span<.1?2:1;
+    for(const [fraction,align] of [[0,'left'],[.5,'center'],[1,'right']]){
+      if(fraction===.5&&span<1&&plotWidth<140)continue;
+      context.textAlign=align;
+      context.fillText(((start+fraction*span)*100).toFixed(digits)+'%',left+fraction*plotWidth,height-8);
+    }
+  }
+  for(const [seriesIndex,item] of series.entries()){
+    if(!item.values.length)continue;
+    context.save();
+    context.beginPath();
+    context.rect(left,0,plotWidth,height);
+    context.clip();
+    context.beginPath();
+    let previousY=null;
+    item.values.forEach(([position,measured],index)=>{
+      const ratio=steeringChart?(measured+maximum)/(2*maximum):measured/maximum;
+      const x=left+(position-start)/span*plotWidth,y=top+plotHeight*(1-Math.max(0,Math.min(1,ratio)));
+      if(index===0)context.moveTo(x,y);
+      else{
+        if(gearChart)context.lineTo(x,previousY);
+        context.lineTo(x,y);
+      }
+      previousY=y;
+    });
+    const color=item.color||colors[seriesIndex%colors.length];
+    context.strokeStyle=color;context.lineWidth=2;context.stroke();
+    context.restore();
+    context.fillStyle=color;context.font='bold 10px system-ui';
+    context.textAlign='left';context.textBaseline='top';
+    context.fillText(item.name,left+4,10+seriesIndex*14);
+  }
+}
 const tyreThresholds={SOFT:{cold:75,optimal:95,hot:105},MEDIUM:{cold:80,optimal:100,hot:110},HARD:{cold:85,optimal:105,hot:115},INTERMEDIATE:{cold:55,optimal:75,hot:85},WET:{cold:35,optimal:55,hot:65}};
 function tyreColour(compound,temp){const limits=tyreThresholds[compound]||tyreThresholds.MEDIUM;if(temp<limits.cold)return '#60a5fa';if(temp<limits.optimal)return '#67e8a4';if(temp<limits.hot)return '#fbbf24';return '#fb7185'}
 function updateTyres(temperatures,compound){const names=['FL','FR','RL','RR'];names.forEach((name,index)=>{const temp=Number(temperatures?.[index]||0);document.getElementById('temp'+name).textContent=temp.toFixed(1)+'°C';document.querySelector('#tyre'+name+' rect').setAttribute('fill',tyreColour(compound,temp))});$('tyreCompound').textContent='COMPUESTO: '+(compound||'MEDIUM')}
 async function fetchLap(id){return fetch('/api/laps/'+id,{cache:'no-store'}).then(r=>r.json())}
-async function refreshLaps(){laps=await fetch('/api/laps',{cache:'no-store'}).then(r=>r.json());const selectedLive=$('lapSelect').value,selectedAnalysis=$('analysisLap').value;const options=laps.map(l=>`<option value="${l.id}">${l.name}</option>`).join('');$('lapSelect').innerHTML=options;$('analysisLap').innerHTML=options;if(laps.length){$('lapSelect').value=laps.some(l=>String(l.id)===selectedLive)?selectedLive:laps[0].id;$('analysisLap').value=laps.some(l=>String(l.id)===selectedAnalysis)?selectedAnalysis:laps[0].id}const panel=$('comparePanel');panel.innerHTML='';laps.forEach((lap,i)=>{const lapId=String(lap.id);const label=document.createElement('label');label.className='compare-check';const checked=checkedLapIds.has(lapId)||(!checkedLapIdsInitialized&&i<2);const input=document.createElement('input');input.type='checkbox';input.value=lapId;input.checked=checked;if(checked)checkedLapIds.add(lapId);input.onchange=()=>{if(input.checked)checkedLapIds.add(lapId);else checkedLapIds.delete(lapId);drawAnalysis()};label.appendChild(input);label.append(' '+lap.name);panel.appendChild(label)});checkedLapIdsInitialized=true;drawLive();drawAnalysis()}
-function drawLive(){const id=Number($('lapSelect').value);specs.forEach(([key,label,maximum])=>{const canvas=$('liveCharts').querySelector(`canvas[data-key="${key}"]`);if(key==='gear'||!id||!laps.some(l=>l.id===id))drawChart(canvas,[{name:'Actual',values:liveHistory[key],maximum,color:seriesColors[key]}]);else fetchLap(id).then(lap=>drawChart(canvas,[{...lapSeries(lap,key),maximum,color:seriesColors[key]}]))})}
-async function drawAnalysis(){let ids=compareMode?[...checkedLapIds].map(Number):$('analysisLap').value?[Number($('analysisLap').value)]:[];const lapData=await Promise.all(ids.map(fetchLap));specs.forEach(([key,label,maximum])=>{const canvas=$('analysisCharts').querySelector(`canvas[data-key="${key}"]`);drawChart(canvas,lapData.map((lap,i)=>({...lapSeries(lap,key),maximum,color:colors[i%colors.length]})))})}
-async function update(){try{const t=await fetch('/api/telemetry',{cache:'no-store'}).then(r=>r.json());$('speed').textContent=t.speed_kmh.toFixed(1);$('rpm').textContent=t.rpm.toLocaleString('es-ES');$('gear').textContent=gearLabel(Number(t.gear));$('fuel').textContent=t.fuel.toFixed(1);$('throttle').textContent=Math.round(t.throttle*100);$('brake').textContent=Math.round(t.brake*100);$('throttleBar').style.width=t.throttle*100+'%';$('brakeBar').style.width=t.brake*100+'%';$('latg').textContent=t.lateral_g.toFixed(2);$('drs').textContent=t.drs?'ACTIVO':'—';$('packet').textContent=t.packet_id;updateTyres(t.tyre_core_temperature,t.tyre_compound);document.querySelector('.status').textContent='● conectado';[['throttle',t.throttle*100],['brake',t.brake*100],['rpm',t.rpm],['gear',t.gear]].forEach(([key,value])=>{liveHistory[key].push(value);if(liveHistory[key].length>300)liveHistory[key].shift()});drawLive()}catch(e){document.querySelector('.status').textContent='● sin datos'}}
-$('liveTab').onclick=()=>{$('liveScreen').classList.remove('hidden');$('analysisScreen').classList.add('hidden');$('tyreScreen').classList.add('hidden');$('liveTab').classList.add('active');$('analysisTab').classList.remove('active');$('tyreTab').classList.remove('active')};$('analysisTab').onclick=()=>{$('analysisScreen').classList.remove('hidden');$('liveScreen').classList.add('hidden');$('tyreScreen').classList.add('hidden');$('analysisTab').classList.add('active');$('liveTab').classList.remove('active');$('tyreTab').classList.remove('active');refreshLaps()};$('tyreTab').onclick=()=>{$('tyreScreen').classList.remove('hidden');$('liveScreen').classList.add('hidden');$('analysisScreen').classList.add('hidden');$('tyreTab').classList.add('active');$('liveTab').classList.remove('active');$('analysisTab').classList.remove('active')};$('compareButton').onclick=()=>{compareMode=!compareMode;$('comparePanel').style.display=compareMode?'flex':'none';drawAnalysis()};$('lapSelect').onchange=drawLive;$('analysisLap').onchange=drawAnalysis;window.onresize=()=>{drawLive();drawAnalysis()};createCharts();refreshLaps();setInterval(update,100);setInterval(refreshLaps,3000);update();
+async function refreshLaps(){laps=await fetch('/api/laps',{cache:'no-store'}).then(r=>r.json());const selectedLive=String(selectedLiveLap?.id??liveLap.id),selectedAnalysis=$('analysisLap').value;const options=laps.map(l=>`<option value="${l.id}">${l.name}</option>`).join('');$('lapSelect').innerHTML=options;$('analysisLap').innerHTML=options;if(laps.length){$('lapSelect').value=laps.some(l=>String(l.id)===selectedLive)?selectedLive:laps[0].id;$('analysisLap').value=laps.some(l=>String(l.id)===selectedAnalysis)?selectedAnalysis:laps[0].id}const panel=$('comparePanel');panel.innerHTML='';laps.forEach((lap,i)=>{const lapId=String(lap.id);const label=document.createElement('label');label.className='compare-check';const checked=checkedLapIds.has(lapId)||(!checkedLapIdsInitialized&&i<2);const input=document.createElement('input');input.type='checkbox';input.value=lapId;input.checked=checked;if(checked)checkedLapIds.add(lapId);input.onchange=()=>{if(input.checked)checkedLapIds.add(lapId);else checkedLapIds.delete(lapId);drawAnalysis()};label.appendChild(input);label.append(' '+lap.name);panel.appendChild(label)});checkedLapIdsInitialized=true;drawLive();drawAnalysis()}
+function drawLive(){
+  const lap=selectedLiveLap||liveLap;
+  for(const [key,label,maximum] of specs){
+    const canvas=$('liveCharts').querySelector('canvas[data-key="'+key+'"]');
+    drawChart(canvas,[{...lapSeries(lap,key),maximum,color:seriesColors[key]}]);
+  }
+}
+async function selectLiveLap(){
+  const id=Number($('lapSelect').value);
+  const lap=id&&id!==liveLap.id?await fetchLap(id):null;
+  if(id!==Number($('lapSelect').value))return;
+  selectedLiveLap=lap;
+  drawLive();
+}
+async function drawAnalysis(){
+  const ids=compareMode?[...checkedLapIds].map(Number):$('analysisLap').value?[Number($('analysisLap').value)]:[];
+  const lapData=await Promise.all(ids.map(fetchLap));
+  for(const [key,label,maximum] of specs){
+    const canvas=$('analysisCharts').querySelector('canvas[data-key="'+key+'"]');
+    drawChart(canvas,lapData.map((lap,i)=>({...lapSeries(lap,key),maximum,color:colors[i%colors.length]})));
+  }
+}
+async function update(){
+  if(updating)return;
+  updating=true;
+  try{
+    const t=await fetch('/api/telemetry',{cache:'no-store'}).then(r=>r.json());$('speed').textContent=t.speed_kmh.toFixed(1);$('rpm').textContent=t.rpm.toLocaleString('es-ES');$('gear').textContent=gearLabel(Number(t.gear));$('fuel').textContent=t.fuel.toFixed(1);$('throttle').textContent=Math.round(t.throttle*100);$('brake').textContent=Math.round(t.brake*100);$('throttleBar').style.width=t.throttle*100+'%';$('brakeBar').style.width=t.brake*100+'%';$('latg').textContent=t.lateral_g.toFixed(2);$('drs').textContent=t.drs?'ACTIVO':'—';$('packet').textContent=t.packet_id;updateTyres(t.tyre_core_temperature,t.tyre_compound);document.querySelector('.status').textContent='● conectado';
+    if(t.lap_id!==liveLap.id){
+      const initial=liveLap.id===null;
+      selectedLiveLap=null;
+      liveLap={id:t.lap_id,name:'Actual',samples:[]};
+      if(initial&&t.lap_id)liveLap.samples=(await fetchLap(t.lap_id)).samples;
+      else refreshLaps();
+    }
+    const last=liveLap.samples.at(-1);
+    if(last&&last.normalized_car_position===t.normalized_car_position)liveLap.samples.pop();
+    liveLap.samples.push(t);
+    drawLive();
+  }catch(e){document.querySelector('.status').textContent='● sin datos'}
+  finally{updating=false}
+}
+$('liveTab').onclick=()=>{$('liveScreen').classList.remove('hidden');$('analysisScreen').classList.add('hidden');$('tyreScreen').classList.add('hidden');$('liveTab').classList.add('active');$('analysisTab').classList.remove('active');$('tyreTab').classList.remove('active')};$('analysisTab').onclick=()=>{$('analysisScreen').classList.remove('hidden');$('liveScreen').classList.add('hidden');$('tyreScreen').classList.add('hidden');$('analysisTab').classList.add('active');$('liveTab').classList.remove('active');$('tyreTab').classList.remove('active');refreshLaps()};$('tyreTab').onclick=()=>{$('tyreScreen').classList.remove('hidden');$('liveScreen').classList.add('hidden');$('analysisScreen').classList.add('hidden');$('tyreTab').classList.add('active');$('liveTab').classList.remove('active');$('analysisTab').classList.remove('active')};$('compareButton').onclick=()=>{compareMode=!compareMode;$('comparePanel').style.display=compareMode?'flex':'none';drawAnalysis()};$('lapSelect').onchange=selectLiveLap;$('analysisLap').onchange=drawAnalysis;window.onresize=()=>{drawLive();drawAnalysis()};createCharts();refreshLaps();setInterval(update,100);setInterval(refreshLaps,3000);update();
 </script>
 </body>
 </html>

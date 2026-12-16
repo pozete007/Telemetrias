@@ -34,11 +34,9 @@ class TelemetryServer:
             def do_GET(self) -> None:  # noqa: N802
                 if self.path == "/api/telemetry":
                     telemetry = parent.source.read()
-                    if parent.sessions is not None:
-                        parent.sessions.record_telemetry(telemetry)
-                    else:
-                        parent.lap_store.record_lap(telemetry)
-                    self._json(telemetry.to_dict())
+                    lap = (parent.sessions.record_telemetry(telemetry) if parent.sessions is not None
+                           else parent.lap_store.record_lap(telemetry))
+                    self._json({**telemetry.to_dict(), "lap_id": lap["id"] if lap else None})
                     return
                 if self.path in {"/", "/index.html"}:
                     payload = HTML.encode("utf-8")
