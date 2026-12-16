@@ -19,6 +19,8 @@ class LapStore:
         self.metadata = metadata
         self._current_id: int | None = None
         self._tracked_lap_number: int | None = None
+        self._tracked_normalized_position: float | None = None
+        self._pending_lap_number: int | None = None
         self._tracked_session_id: tuple[int, int, str, str] | None = None
         self._load()
 
@@ -121,9 +123,33 @@ class LapStore:
                 track = str(getattr(telemetry, "track", ""))
                 car_model = str(getattr(telemetry, "car_model", ""))
 
+            raw_position = (telemetry.get("normalized_car_position") if isinstance(telemetry, dict)
+                            else getattr(telemetry, "normalized_car_position", None))
+            try:
+                normalized_position = max(0.0, min(1.0, float(raw_position)))
+            except (TypeError, ValueError):
+                normalized_position = None
+
             session_key = (session_id, status, track, car_model)
             session_changed = self._tracked_session_id is not None and session_key != self._tracked_session_id
+            if session_changed:
+                self._pending_lap_number = None
+            elif self._pending_lap_number is not None:
+                if completed >= self._pending_lap_number:
+                    self._pending_lap_number = None
+                else:
+                    completed = self._pending_lap_number
             lap_restarted = self._tracked_lap_number is not None and completed < self._tracked_lap_number
+            position_restarted = (
+                normalized_position is not None
+                and self._tracked_normalized_position is not None
+                and normalized_position < self._tracked_normalized_position - 0.5
+            )
+            if (position_restarted and not session_changed
+                    and completed == self._tracked_lap_number):
+                # The position can wrap one packet before completed_laps updates.
+                completed = self._tracked_lap_number + 1
+                self._pending_lap_number = completed
 
             if session_changed:
                 if self._current_id is not None:
@@ -157,6 +183,7 @@ class LapStore:
                 lap = self.ensure_active()
 
             self._tracked_lap_number = completed
+            self._tracked_normalized_position = normalized_position
             self._tracked_session_id = session_key
 
             lap_id = int(lap["id"])
@@ -176,13 +203,18 @@ class LapStore:
 
             packet_id = sample.get("packet_id")
             timestamp = sample.get("timestamp")
-            has_identity = packet_id is not None or timestamp is not None
-            duplicate = has_identity and any(
-                isinstance(previous, dict)
-                and previous.get("packet_id") == packet_id
-                and previous.get("timestamp") == timestamp
-                for previous in samples
-            )
+            if packet_id is not None:
+                duplicate = any(
+                    isinstance(previous, dict) and previous.get("packet_id") == packet_id
+                    for previous in samples
+                )
+            elif timestamp is not None:
+                duplicate = any(
+                    isinstance(previous, dict) and previous.get("timestamp") == timestamp
+                    for previous in samples
+                )
+            else:
+                duplicate = False
             if not duplicate:
                 samples.append(sample)
                 self._save()
