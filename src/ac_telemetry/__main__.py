@@ -18,9 +18,7 @@ def main() -> None:
 
     source = SimulatorSource() if args.simulate else AssettoCorsaSource()
     sessions = SessionManager()
-    if not sessions.list_sessions():
-        sessions.create_session("Sesión 1")
-    elif sessions.active_lap_store is None:
+    if sessions.active_lap_store is None:
         sessions.create_session("Sesión 1")
     if args.web:
         try:

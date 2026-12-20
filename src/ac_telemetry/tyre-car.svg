@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 550 600" width="550" height="600">
+  <!-- Symmetric top view. The open tyre faces reveal the live temperature layer. -->
+  <g transform="translate(275 0)" stroke-linejoin="round" fill="none">
+    <g id="side">
+      <!-- Axle centre marks and hubs -->
+      <polyline stroke="#465367" stroke-width="2" points="257,145 268,145"/>
+      <polyline stroke="#465367" stroke-width="2" points="257,453 268,453"/>
+      <polygon fill="#080c12" points="101,119 130,128 130,166 100,174"/>
+      <polygon fill="#080c12" points="101,427 130,436 130,474 100,482"/>
+
+      <!-- Splitter, undertray and side skirt -->
+      <polygon fill="#080b11" points="0,10 59,13 96,22 117,36 125,66 125,210 116,261 118,350 128,382 129,521 119,551 91,570 0,576"/>
+      <polyline stroke="#525f71" stroke-width="2" points="0,10 60,13 93,21 116,35 121,49"/>
+      <polygon fill="#465163" points="98,200 119,213 115,257 116,346 125,384 105,395"/>
+      <polygon fill="#0b1019" points="103,211 115,220 111,277 112,346 118,370 103,355"/>
+      <polygon fill="#ff4053" points="111,242 114,228 113,335 118,363 111,344"/>
+
+      <!-- Sculpted metal body and fender shoulders -->
+      <polygon fill="#667388" points="0,17 49,18 85,25 105,38 116,59 122,105 122,172 117,201 108,237 105,307 108,339 118,369 124,405 123,498 116,535 98,552 62,560 0,562"/>
+      <polygon fill="#98a6bb" points="0,18 54,20 84,26 104,38 114,59 118,89 109,64 94,51 55,42 0,41"/>
+      <polygon fill="#465264" points="0,45 64,43 92,57 92,125 85,172 66,232 68,383 93,463 112,515 89,542 0,547"/>
+      <polygon fill="#808fa4" points="86,63 109,63 118,106 119,167 106,210 89,234 73,218 83,170 92,119"/>
+      <polygon fill="#aeb9ca" points="111,79 118,109 118,162 111,185 106,159 109,119"/>
+      <polygon fill="#303c4d" points="117,177 108,235 104,309 107,335 120,391 93,361 88,281 96,224"/>
+      <polygon fill="#8a99ae" points="96,222 109,205 100,281 99,333 107,363 77,347 83,264"/>
+      <polygon fill="#a1adbf" points="106,350 118,373 123,404 122,494 115,519 103,506 88,386"/>
+      <polygon fill="#657388" points="83,368 103,364 114,405 113,456 104,492 84,463"/>
+      <polygon fill="#39465a" points="98,385 108,410 102,469 96,480 81,444 76,391"/>
+      <polyline stroke="#c6d0dc" stroke-width="2" points="0,18 51,19 86,26 105,39 115,60 121,106 121,170 116,200"/>
+      <polyline stroke="#c6d0dc" stroke-width="2" points="113,357 122,397 123,491 116,532 101,548"/>
+
+      <!-- Nose, intake, LED blade and front aero vents -->
+      <polygon fill="#131c29" points="0,22 53,24 78,31 58,49 0,47"/>
+      <polygon fill="#070d14" points="0,26 50,28 68,33 55,43 0,42"/>
+      <polyline stroke="#617086" stroke-width="2" points="0,44 55,45 72,32"/>
+      <polygon fill="#1b2533" points="63,45 83,31 102,43 112,69 94,85 78,67"/>
+      <polygon fill="#0a1521" points="69,46 83,36 98,46 108,68 95,77 83,59"/>
+      <polyline stroke="#c8f4ff" stroke-width="5" points="73,46 84,40 97,49 104,65"/>
+      <polyline stroke="#f4fcff" stroke-width="2" points="81,51 91,56 97,69"/>
+      <polygon fill="#263142" points="0,51 55,52 79,75 88,112 72,166 0,171"/>
+      <polygon fill="#526075" points="0,51 51,54 76,76 83,111 69,162 0,163"/>
+      <polygon fill="#75849a" points="20,53 49,55 76,78 81,107 69,93 53,78"/>
+      <polygon fill="#364356" points="17,57 32,70 43,110 56,149 23,158"/>
+      <polygon fill="#111a26" points="25,82 60,95 68,107 57,144 42,126"/>
+      <polygon fill="#060b12" points="30,89 58,99 64,108 56,136 47,124"/>
+      <polyline stroke="#8695aa" stroke-width="2" points="25,83 42,128 57,145"/>
+      <polyline stroke="#495665" stroke-width="3" points="38,101 61,111"/>
+      <polyline stroke="#495665" stroke-width="3" points="42,111 60,119"/>
+      <polyline stroke="#495665" stroke-width="3" points="46,120 57,126"/>
+      <polygon fill="#202c39" points="95,116 108,104 104,152 89,170"/>
+      <polyline stroke="#8e9db2" stroke-width="2" points="93,131 108,117"/>
+      <polyline stroke="#8e9db2" stroke-width="2" points="91,143 106,129"/>
+      <polyline stroke="#8e9db2" stroke-width="2" points="89,155 105,141"/>
+      <polygon fill="#f34152" points="2,50 12,50 15,160 2,160"/>
+      <polygon fill="#f4f6fa" points="15,51 18,51 21,160 18,160"/>
+
+      <!-- Windscreen, reflections, pillars and door glass -->
+      <polygon fill="#090f19" points="0,153 35,156 72,166 87,181 91,213 95,289 94,325 83,372 62,401 0,400"/>
+      <polygon fill="#152436" points="0,161 34,164 70,175 82,185 64,247 0,237"/>
+      <polygon fill="#20354b" points="0,161 32,164 70,175 80,185 73,201 31,178 0,174"/>
+      <polygon fill="#344960" points="70,176 81,185 66,234 63,224"/>
+      <polygon fill="#0e1928" points="0,189 53,225 59,240 0,236"/>
+      <polyline stroke="#8b9baf" stroke-width="2" points="0,152 37,155 72,165 87,180 93,205"/>
+      <polygon fill="#1b2d42" points="86,209 90,277 90,317 74,352 71,257"/>
+      <polygon fill="#3c5269" points="87,235 90,274 87,303 75,337"/>
+      <polyline stroke="#53667c" stroke-width="2" points="86,216 72,257 75,344"/>
+      <polyline stroke="#141e2e" stroke-width="4" points="72,299 92,282"/>
+      <polyline stroke="#364457" stroke-width="2" points="101,225 96,312 102,331"/>
+      <polygon fill="#111a25" points="95,306 102,302 102,313 95,318"/>
+      <polygon fill="#0b1019" points="86,216 110,223 145,235 149,244 145,251 121,249 107,235 87,227"/>
+      <polygon fill="#f44355" points="111,229 143,238 145,244 141,247 123,245"/>
+      <polyline stroke="#f8919d" stroke-width="2" points="117,231 143,238 145,242"/>
+
+      <!-- Roof and engine cover -->
+      <polygon fill="#aab7ca" points="0,229 39,232 62,240 68,254 71,337 64,365 0,383"/>
+      <polygon fill="#58667c" points="0,232 35,235 60,242 65,259 67,335 61,364 0,375"/>
+      <polygon fill="#7e8da3" points="19,235 53,241 60,250 60,331 50,351 21,350"/>
+      <polygon fill="#68768b" points="19,239 43,241 56,250 51,325 19,343"/>
+      <polygon fill="#3f4b60" points="0,351 55,341 66,330 63,361 0,368"/>
+      <polygon fill="#ff4959" points="2,231 14,232 14,359 2,360"/>
+      <polygon fill="#f4f6fa" points="17,232 20,233 20,359 17,359"/>
+      <polygon fill="#0d1622" points="0,355 53,351 68,343 85,390 89,465 0,491"/>
+      <polygon fill="#263547" points="0,362 49,358 62,354 78,402 81,460 0,481"/>
+      <polygon fill="#0a121d" points="0,371 53,366 69,404 74,456 0,471"/>
+      <polygon fill="#344153" points="21,379 46,373 57,412 42,448 20,451"/>
+      <polygon fill="#1e2d40" points="0,389 36,386 39,445 0,452"/>
+      <polyline stroke="#0a121c" stroke-width="6" points="0,388 58,382"/>
+      <polyline stroke="#47576a" stroke-width="2" points="0,391 58,385"/>
+      <polyline stroke="#0a121c" stroke-width="6" points="0,405 64,398"/>
+      <polyline stroke="#47576a" stroke-width="2" points="0,408 64,401"/>
+      <polyline stroke="#0a121c" stroke-width="6" points="0,422 68,415"/>
+      <polyline stroke="#47576a" stroke-width="2" points="0,425 68,418"/>
+      <polyline stroke="#0a121c" stroke-width="6" points="0,439 70,431"/>
+      <polyline stroke="#47576a" stroke-width="2" points="0,442 70,434"/>
+      <polygon fill="#0b1420" points="83,359 99,349 111,391 98,430 92,392"/>
+      <polyline stroke="#b2bfd2" stroke-width="2" points="83,364 93,403 98,447"/>
+
+      <!-- Rear light bar, exhausts, diffuser and high-mounted wing -->
+      <polygon fill="#38465a" points="0,484 81,464 110,479 116,524 98,550 0,560"/>
+      <polygon fill="#121b27" points="0,491 86,474 108,483 112,500 83,513 0,521"/>
+      <polyline stroke="#ff394b" stroke-width="6" points="0,499 80,486 103,487 94,495"/>
+      <polyline stroke="#ffabb0" stroke-width="2" points="37,492 80,485 102,486"/>
+      <polygon fill="#0b1019" points="0,529 106,513 116,531 88,557 0,570"/>
+      <polygon fill="#415063" points="4,544 52,537 61,557 48,574 0,577"/>
+      <polygon fill="#060910" points="0,546 45,543 47,570 0,575"/>
+      <polygon fill="#a8b4c6" points="62,540 82,535 87,545 81,554 65,557"/>
+      <polygon fill="#060a0f" points="66,543 80,540 82,545 79,551 68,553"/>
+      <polyline stroke="#516278" stroke-width="4" points="13,548 13,579"/>
+      <polyline stroke="#516278" stroke-width="4" points="34,547 38,576"/>
+      <polygon fill="#080e17" points="57,464 65,461 71,536 62,538"/>
+      <polygon fill="#151f2c" points="0,518 124,506 131,525 93,535 0,542"/>
+      <polygon fill="#384657" points="0,521 123,509 125,521 0,532"/>
+      <polyline stroke="#8895a6" stroke-width="2" points="0,520 124,508"/>
+      <polyline stroke="#ff4559" stroke-width="3" points="0,540 93,533 124,527"/>
+      <polygon fill="#0b1019" points="120,498 130,497 136,535 126,536"/>
+      <polygon fill="#fa4154" points="126,500 129,500 134,531 131,531"/>
+
+      <!-- Front and rear tyre shoulders. Centres are at (186,145) and (186,453). -->
+      <polyline stroke="#080d15" stroke-width="12" points="151,65 136,65 130,79 130,211 136,225 236,225 242,211 242,79 236,65 148,65"/>
+      <polyline stroke="#4a586d" stroke-width="2" points="151,59 134,59 124,77 124,213 134,231 238,231 248,213 248,77 238,59 151,59"/>
+      <polyline stroke="#11202a" stroke-width="3" points="136,91 151,80 221,80 236,91"/>
+      <polyline stroke="#11202a" stroke-width="3" points="136,102 151,91 221,91 236,102"/>
+      <polyline stroke="#11202a" stroke-width="3" points="136,199 151,210 221,210 236,199"/>
+      <polyline stroke="#11202a" stroke-width="3" points="136,188 151,199 221,199 236,188"/>
+      <polyline stroke="#080d15" stroke-width="12" points="151,373 136,373 130,387 130,519 136,533 236,533 242,519 242,387 236,373 148,373"/>
+      <polyline stroke="#4a586d" stroke-width="2" points="151,367 134,367 124,385 124,521 134,539 238,539 248,521 248,385 238,367 151,367"/>
+      <polyline stroke="#11202a" stroke-width="3" points="136,399 151,388 221,388 236,399"/>
+      <polyline stroke="#11202a" stroke-width="3" points="136,410 151,399 221,399 236,410"/>
+      <polyline stroke="#11202a" stroke-width="3" points="136,507 151,518 221,518 236,507"/>
+      <polyline stroke="#11202a" stroke-width="3" points="136,496 151,507 221,507 236,496"/>
+    </g>
+    <use href="#side" transform="scale(-1 1)"/>
+  </g>
+</svg>

@@ -1,11 +1,20 @@
 from __future__ import annotations
 
 import ctypes
+import json
 import math
 import struct
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import Protocol
+
+from .standings import SESSION_NAMES, StandingsCache, lap_time, simulated_standings
+
+
+AC_OFF = 0
+AC_REPLAY = 1
+AC_LIVE = 2
+AC_PAUSE = 3
 
 
 @dataclass(slots=True)
@@ -39,14 +48,44 @@ class Telemetry:
     car_model: str = ""
     track_spline_length: float = 0.0
     tyre_core_temperature: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
-    tyre_compound: str = "MEDIUM"
+    tyre_compound: str = ""
+    number_of_laps: int = 0
+    session_time_left: float = 0.0  # milliseconds
 
     def to_dict(self) -> dict[str, object]:
-        return asdict(self)
+        # All fields are scalars or immutable tuples. Keep the original floats.
+        return {key: getattr(self, key) for key in Telemetry.__slots__}
 
 
 class TelemetrySource(Protocol):
     def read(self) -> Telemetry: ...
+
+    def read_standings(self, sample: Telemetry) -> dict: ...
+
+
+def live_timing(sample: dict | None) -> dict[str, str]:
+    """Format the latest graphics sample once per UI refresh, outside the lap journal."""
+    if not sample or sample["status"] == AC_OFF:
+        return {"session": "—", "lap": "—", "remaining": "", "current": "—", "last": "—", "best": "—"}
+
+    session = sample["session"]
+    lap = sample["completed_laps"] + 1
+    total = sample["number_of_laps"]
+    remaining = sample["session_time_left"]
+    progress = str(lap)
+    countdown = ""
+    # Ignore placeholder totals outside races and unbounded clocks (e.g. FLT_MAX).
+    if session == 2 and 0 < total <= 10_000:
+        progress = f"{min(lap, total)}/{total}"
+    elif session in SESSION_NAMES and 0 < remaining <= 86_400_000:
+        minutes, seconds = divmod(math.ceil(remaining / 1000), 60)
+        countdown = f"{minutes:02d}:{seconds:02d}"
+    return {
+        "session": SESSION_NAMES.get(session, "—"), "lap": progress, "remaining": countdown,
+        "current": "00:00.000" if sample["i_current_time"] == 0 else lap_time(sample["i_current_time"]),
+        "last": lap_time(sample["i_last_time"]),
+        "best": lap_time(sample["i_best_time"]),
+    }
 
 
 _FLOAT4 = ctypes.c_float
@@ -125,11 +164,12 @@ _PHYSICS_LAYOUT_SIZE = ctypes.sizeof(_PhysicsPage)
 _GRAPHICS_LAYOUT_SIZE = ctypes.sizeof(_GraphicsPage)
 _STATIC_LAYOUT_SIZE = ctypes.sizeof(_StaticPage)
 _PHYSICS_READ_SIZE = _PhysicsPage.pitLimiterOn.offset + ctypes.sizeof(_INT4)
-_GRAPHICS_READ_SIZE = _GraphicsPage.carCoordinates.offset + ctypes.sizeof(_FLOAT4) * 3
+_GRAPHICS_READ_SIZE = _GraphicsPage.isInPitLane.offset + ctypes.sizeof(_INT4)
 _GRAPHICS_MIN_READ_SIZE = _GraphicsPage.carCoordinates.offset
 _STATIC_READ_SIZE = _StaticPage.trackConfiguration.offset + ctypes.sizeof(_WCHAR16) * 33
 _STATIC_MIN_READ_SIZE = _StaticPage.track.offset + ctypes.sizeof(_WCHAR16) * 33
 
+assert (_PhysicsPage.packetId.offset, _PhysicsPage.gas.offset, _PhysicsPage.brake.offset) == (0, 4, 8)
 assert (_PHYSICS_LAYOUT_SIZE, _PhysicsPage.speedKmh.offset, _PhysicsPage.drs.offset,
         _PhysicsPage.pitLimiterOn.offset) == (568, 28, 200, 248)
 assert (_GRAPHICS_LAYOUT_SIZE, _GraphicsPage.completedLaps.offset, _GraphicsPage.isInPit.offset,
@@ -195,6 +235,8 @@ class AssettoCorsaSource:
     MAP_NAME = "Local\\acpmf_physics"
     GRAPHICS_MAP_NAME = "Local\\acpmf_graphics"
     STATIC_MAP_NAME = "Local\\acpmf_static"
+    TIMING_MAP_NAME = "Local\\AcTools.CSP.Limited.ACTiming.v1"
+    TIMING_SIZE = 4 + 131072
     MAPPINGS = (
         (MAP_NAME, _PHYSICS_READ_SIZE, _PHYSICS_READ_SIZE),
         (GRAPHICS_MAP_NAME, _GRAPHICS_READ_SIZE, _GRAPHICS_MIN_READ_SIZE),
@@ -213,6 +255,8 @@ class AssettoCorsaSource:
         self._next_retry_at = 0.0
         self._last_packet_id: int | None = None
         self._last_packet_change = 0.0
+        self._standings = StandingsCache()
+        self._last_csp_page: dict | None = None
         self._closed = False
 
     @staticmethod
@@ -262,9 +306,8 @@ class AssettoCorsaSource:
             for block in opened.values():
                 block.close()
             raise
+        # Reopening an unchanged live page is not evidence of fresh telemetry.
         self._blocks = opened
-        self._last_packet_id = None
-        self._last_packet_change = self._clock()
 
     def _ensure_connected(self) -> None:
         if self._closed:
@@ -293,7 +336,6 @@ class AssettoCorsaSource:
 
     def _disconnect(self) -> None:
         blocks, self._blocks = self._blocks, {}
-        self._last_packet_id = None
         first_error: OSError | None = None
         for block in blocks.values():
             try:
@@ -313,9 +355,6 @@ class AssettoCorsaSource:
 
     def __exit__(self, exc_type, exc_value, traceback) -> None:
         self.close()
-
-    def _lap_number(self) -> int:
-        return self._completed_laps()
 
     def _completed_laps(self) -> int:
         completed_laps = self._read_int(self.GRAPHICS_MAP_NAME, _GraphicsPage.completedLaps.offset)
@@ -338,12 +377,79 @@ class AssettoCorsaSource:
         )
         return tuple(float(value) for value in values)
 
+    def _timing_page(self) -> dict | None:
+        # A short-lived view lets CSP unload/restart independently of the three AC pages.
+        handle = self._api.OpenFileMappingW(FILE_MAP_READ, False, self.TIMING_MAP_NAME)
+        if not handle:
+            return None
+        address = self._api.MapViewOfFile(ctypes.c_void_p(handle), FILE_MAP_READ, 0, 0, self.TIMING_SIZE)
+        block = _MappedBlock(self._api, handle, address or 0, self.TIMING_SIZE)
+        try:
+            if not address:
+                return None
+            for _ in range(2):
+                sequence = block.read(0, "<I")[0]
+                if not sequence or sequence % 2:
+                    continue
+                payload = block.read(4, f"<{self.TIMING_SIZE - 4}s")[0]
+                if sequence == block.read(0, "<I")[0]:
+                    return json.loads(payload.split(b"\0", 1)[0])
+            return None
+        finally:
+            block.close()
+
+    def read_standings(self, sample: Telemetry) -> dict:
+        static, graphics = self.STATIC_MAP_NAME, self.GRAPHICS_MAP_NAME
+        full = self._blocks[static].mapped_size >= _STATIC_READ_SIZE
+        count = self._read_int(static, _StaticPage.sectorCount.offset) if full else 0
+        try:
+            # An odd sequence means CSP is writing. Reuse its last complete
+            # page only while it still passes the normal freshness checks.
+            page = self._timing_page() or self._last_csp_page
+            if (page and abs(sample.timestamp - page["timestamp"]) <= 3
+                    and page["session"] == sample.session and page["track"] == sample.track
+                    and (not full or page["layout"] == sample.track_configuration)
+                    and isinstance(page["drivers"], list) and page["drivers"]):
+                board = self._standings.build(sample, page["drivers"], count or page["sectors"], "csp")
+                self._last_csp_page = page
+                return board
+        except (ValueError, KeyError, TypeError, AttributeError, OSError, RecursionError):
+            # Missing or incompatible companion data must never interrupt the lap recorder.
+            pass
+
+        self._last_csp_page = None
+        name = ""
+        if full:
+            name = " ".join(self._read_string(static, field.offset, 33) for field in
+                            (_StaticPage.playerName, _StaticPage.playerSurname)).strip()
+            name = name or self._read_string(static, _StaticPage.playerNick.offset, 33)
+        sector = self._read_int(graphics, _GraphicsPage.currentSectorIndex.offset)
+        splits = [None] * count if 0 < count <= 64 else []
+        if 0 < sector < len(splits):
+            splits[sector - 1] = self._read_int(graphics, _GraphicsPage.lastSectorTime.offset)
+        pit = sample.is_in_pit or (self._blocks[graphics].mapped_size >= _GRAPHICS_READ_SIZE
+                                   and self._read_int(graphics, _GraphicsPage.isInPitLane.offset))
+        player = dict(id=0, driver=name, car=sample.car_model, tyre=sample.tyre_compound,
+                      position=self._read_int(graphics, _GraphicsPage.position.offset),
+                      laps=sample.completed_laps, current=splits, last=sample.i_last_time,
+                      best=sample.i_best_time, state="pit" if pit else "track")
+        return self._standings.build(sample, [player], count, "player")
+
     def read(self) -> Telemetry:
         self._ensure_connected()
         try:
-            packet_id = self._read_int(self.MAP_NAME, _PhysicsPage.packetId.offset)
+            # Copy the packet identifier and both float32 pedals in one read.
+            packet_id, gas, brake = self._blocks[self.MAP_NAME].read(
+                _PhysicsPage.packetId.offset, "<iff"
+            )
+            graphics = self.GRAPHICS_MAP_NAME
+            status = self._read_int(graphics, _GraphicsPage.status.offset)
             now = self._clock()
-            if packet_id != self._last_packet_id:
+            # Graphics can change state while the physics packet is frozen.
+            # Give the first live packet a fresh timeout even if its ID repeats.
+            if status != AC_LIVE:
+                self._last_packet_id = None
+            elif packet_id != self._last_packet_id:
                 self._last_packet_id = packet_id
                 self._last_packet_change = now
             elif now - self._last_packet_change >= self.stale_timeout:
@@ -351,17 +457,19 @@ class AssettoCorsaSource:
                 self._next_retry_at = now + self.retry_interval
                 raise TelemetryUnavailableError("La telemetría de Assetto Corsa dejó de actualizarse.")
 
-            graphics = self.GRAPHICS_MAP_NAME
             static = self.STATIC_MAP_NAME
             physics = self.MAP_NAME
-            return Telemetry(
+            completed = self._completed_laps()
+            session = self._session_id()
+            remaining = self._read_float(graphics, _GraphicsPage.sessionTimeLeft.offset)
+            sample = Telemetry(
                 timestamp=time.time(),
                 packet_id=packet_id,
                 speed_kmh=self._read_float(physics, _PhysicsPage.speedKmh.offset),
                 rpm=self._read_int(physics, _PhysicsPage.rpms.offset),
                 gear=self._read_int(physics, _PhysicsPage.gear.offset),
-                throttle=self._read_float(physics, _PhysicsPage.gas.offset),
-                brake=self._read_float(physics, _PhysicsPage.brake.offset),
+                throttle=gas,
+                brake=brake,
                 # SPageFilePhysics.steerAngle is the native AC value in radians;
                 # presentation layers convert it to degrees for the chart.
                 steering=self._read_float(physics, _PhysicsPage.steerAngle.offset),
@@ -370,9 +478,11 @@ class AssettoCorsaSource:
                 longitudinal_g=self._read_float(physics, _PhysicsPage.accG.offset + 4),
                 drs=bool(self._read_float(physics, _PhysicsPage.drs.offset)),
                 pit_limiter=bool(self._read_int(physics, _PhysicsPage.pitLimiterOn.offset)),
-                lap_number=self._lap_number(),
-                session_id=self._session_id(),
-                completed_laps=self._completed_laps(),
+                lap_number=completed,
+                session_id=session,
+                completed_laps=completed,
+                number_of_laps=self._read_int(graphics, _GraphicsPage.numberOfLaps.offset),
+                session_time_left=remaining if math.isfinite(remaining) else 0.0,
                 i_current_time=self._read_int(graphics, _GraphicsPage.iCurrentTime.offset),
                 i_last_time=self._read_int(graphics, _GraphicsPage.iLastTime.offset),
                 i_best_time=self._read_int(graphics, _GraphicsPage.iBestTime.offset),
@@ -381,8 +491,8 @@ class AssettoCorsaSource:
                         graphics, _GraphicsPage.normalizedCarPosition.offset
                     ))
                 ),
-                session=self._session_id(),
-                status=self._read_int(graphics, _GraphicsPage.status.offset),
+                session=session,
+                status=status,
                 is_in_pit=bool(self._read_int(graphics, _GraphicsPage.isInPit.offset)),
                 track=self._read_string(static, _StaticPage.track.offset, 33),
                 track_configuration=(
@@ -395,8 +505,17 @@ class AssettoCorsaSource:
                     static, _StaticPage.trackSPlineLength.offset
                 ) if self._blocks[static].mapped_size >= _STATIC_READ_SIZE else 0.0,
                 tyre_core_temperature=self._tyre_core_temperature(),
-                tyre_compound="MEDIUM",
+                tyre_compound=self._read_string(graphics, _GraphicsPage.tyreCompound.offset, 33),
             )
+            if status == AC_LIVE:
+                self._standings.observe(sample)
+            elif status == AC_OFF:
+                self._standings = StandingsCache()
+                self._last_csp_page = None
+                # Release our handles so a new game process can replace the pages.
+                self._disconnect()
+                self._next_retry_at = now + self.retry_interval
+            return sample
         except TelemetryUnavailableError:
             raise
         except (OSError, ValueError, struct.error) as error:
@@ -406,18 +525,29 @@ class AssettoCorsaSource:
 
 
 class SimulatorSource:
-    """Synthetic Monza telemetry with repeatable three-lap sessions."""
+    """Cycle through a three-lap race, timed qualifying and unlimited hotlaps."""
 
     LAP_SECONDS = (27.0, 25.5, 24.8)
+    SESSION_TYPES = (2, 1, 3)
 
     def __init__(self) -> None:
-        self.started = time.monotonic()
+        self.started = time.perf_counter()
         self.packet_id = 0
+        self._standings = StandingsCache()
+
+    def read_standings(self, sample: Telemetry) -> dict:
+        elapsed = sum(self.LAP_SECONDS[:sample.completed_laps]) + sample.i_current_time / 1000
+        lap_length = self.LAP_SECONDS[min(sample.completed_laps, len(self.LAP_SECONDS) - 1)]
+        return simulated_standings(sample, elapsed, round(lap_length * 1000), self._standings)
 
     def read(self) -> Telemetry:
-        elapsed = time.monotonic() - self.started
+        elapsed = time.perf_counter() - self.started
+        # Leave a short run-out to register the last crossing before switching sessions.
+        duration = sum(self.LAP_SECONDS)
+        cycle, session_elapsed = divmod(elapsed, duration + 3)
+        session = self.SESSION_TYPES[int(cycle) % len(self.SESSION_TYPES)]
         lap_index = 0
-        lap_elapsed = elapsed
+        lap_elapsed = session_elapsed
         for lap_length in self.LAP_SECONDS:
             if lap_elapsed >= lap_length:
                 lap_elapsed -= lap_length
@@ -426,9 +556,6 @@ class SimulatorSource:
                 break
 
         lap_length = self.LAP_SECONDS[min(lap_index, len(self.LAP_SECONDS) - 1)]
-        if lap_index >= len(self.LAP_SECONDS):
-            lap_index = len(self.LAP_SECONDS) - 1
-            lap_elapsed = lap_elapsed % lap_length
         position = max(0.0, min(1.0, lap_elapsed / lap_length))
         phase = position * math.tau
 
@@ -466,9 +593,7 @@ class SimulatorSource:
         lateral_g = 0.22 + abs(steering) * 1.45
         longitudinal_g = acceleration * 0.42 - brake * 1.05
 
-        current_ms = int(lap_elapsed * 1000)
-        lap_times = (31800, 30600, 29800)
-        i_best_time = min(lap_times)
+        lap_times = [round(seconds * 1000) for seconds in self.LAP_SECONDS[:lap_index]]
 
         left_load = max(0.0, -steering)
         right_load = max(0.0, steering)
@@ -489,14 +614,16 @@ class SimulatorSource:
             drs=(0.18 < position < 0.31) or (0.72 < position < 0.84),
             pit_limiter=False,
             lap_number=lap_index,
-            session_id=1,
+            session_id=session,
             completed_laps=lap_index,
-            i_current_time=current_ms,
-            i_last_time=lap_times[lap_index - 1] if lap_index > 0 else 0,
-            i_best_time=i_best_time,
+            number_of_laps=len(self.LAP_SECONDS) if session == 2 else 0,
+            session_time_left=max(0.0, duration - session_elapsed) * 1000 if session == 1 else 0.0,
+            i_current_time=int(lap_elapsed * 1000),
+            i_last_time=lap_times[-1] if lap_times else 0,
+            i_best_time=min(lap_times, default=0),
             normalized_car_position=position,
-            session=2,
-            status=2,
+            session=session,
+            status=AC_LIVE,
             is_in_pit=False,
             track="monza",
             car_model="ks_ferrari_488_gt3",

@@ -5,6 +5,7 @@ import math
 import os
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from tkinter import Canvas, StringVar, ttk
 
@@ -174,8 +175,11 @@ class TrackMapView(ttk.Frame):
         (0.0200, 0.7759),
     )
 
-    def __init__(self, master, locator: TrackMapLocator | None = None) -> None:
+    def __init__(self, master, locator: TrackMapLocator | None = None, *, background=None) -> None:
         super().__init__(master)
+        self._background = background
+        self._resize_pending = False
+        self._latest = None
         self.locator = locator or TrackMapLocator()
         self._track_key: tuple[str, str] | None = None
         self._files: TrackMapFiles | None = None
@@ -189,12 +193,18 @@ class TrackMapView(ttk.Frame):
         self.canvas = Canvas(self, background="#101216", highlightthickness=0)
         self.canvas.pack(fill="both", expand=True)
         self.canvas.bind("<Configure>", self._render)
+        self.canvas.bind("<Map>", self._render)
+
+    @classmethod
+    @lru_cache(maxsize=4)
+    def _route(cls, transform: MapTransform):
+        points = [(x * transform.width, y * transform.height) for x, y in cls._SIMULATED_MONZA_ROUTE]
+        lengths = [math.dist(start, end) for start, end in zip(points, points[1:])]
+        return points, lengths, sum(lengths)
 
     @classmethod
     def _simulated_monza_position(cls, position: float, transform: MapTransform) -> tuple[float, float]:
-        points = [(x * transform.width, y * transform.height) for x, y in cls._SIMULATED_MONZA_ROUTE]
-        lengths = [math.dist(start, end) for start, end in zip(points, points[1:])]
-        total_length = sum(lengths)
+        points, lengths, total_length = cls._route(transform)
         distance = (position % 1.0) * total_length
         for index, (start, end, segment_length) in enumerate(zip(points, points[1:], lengths)):
             if distance <= segment_length or index == len(lengths) - 1:
@@ -205,28 +215,43 @@ class TrackMapView(ttk.Frame):
             distance -= segment_length
         return transform.pixel_to_world(*points[-1])
 
+    @classmethod
+    def marker_position(cls, transform: MapTransform, track: str, coordinates: tuple[float, ...],
+                        progress: float, simulated: bool) -> tuple[float, float] | None:
+        if simulated and track.casefold() == "monza":
+            x, z = cls._simulated_monza_position(progress, transform)
+        elif len(coordinates) >= 3:
+            x, z = float(coordinates[0]), float(coordinates[2])
+        else:
+            return None
+        return transform.world_to_pixel(x, z)
+
+    def clear(self) -> None:
+        self._track_key = None
+        self._latest = None
+        self._image_id = self._marker_id = None
+        self.canvas.delete("all")
+        self._files = self._original_image = self._display_image = None
+        self._map_position = self._scaled_size = None
+        self.message.set("Esperando datos del circuito...")
+        self._render()
+
     def update_telemetry(self, telemetry: object, simulated: bool = False) -> None:
         track = str(getattr(telemetry, "track", ""))
         configuration = str(getattr(telemetry, "track_configuration", ""))
         key = (track.casefold(), configuration.casefold())
+        self._latest = telemetry, simulated
         if key != self._track_key:
-            self._load_track(track, configuration)
             self._track_key = key
+            self._load_track(track, configuration)
+            return
         if self._files is None:
             return
 
-        if simulated and track.casefold() == "monza":
-            x, z = self._simulated_monza_position(
-                float(getattr(telemetry, "normalized_car_position", 0.0)), self._files.transform
-            )
-        else:
-            coordinates = getattr(telemetry, "car_coordinates", (0.0, 0.0, 0.0))
-            if len(coordinates) < 3:
-                self._map_position = None
-                self._render()
-                return
-            x, z = float(coordinates[0]), float(coordinates[2])
-        self._map_position = self._files.transform.world_to_pixel(x, z)
+        self._map_position = self.marker_position(
+            self._files.transform, track, getattr(telemetry, "car_coordinates", ()),
+            float(getattr(telemetry, "normalized_car_position", 0.0)), simulated,
+        )
         self._render()
 
     def _load_track(self, track: str, configuration: str) -> None:
@@ -235,28 +260,36 @@ class TrackMapView(ttk.Frame):
         self._display_image = None
         self._scaled_size = None
         self._map_position = None
-        files = self.locator.locate(track, configuration)
-        if files is None:
-            self.message.set(f"Mapa no disponible para {track or 'circuito desconocido'}"
-                             f"{' / ' + configuration if configuration else ''}")
-            self._render()
-            return
-        if Image is None:
-            self.message.set("Para mostrar el mapa instala las dependencias del proyecto (Pillow).")
-            return
-        try:
-            with Image.open(files.image_path) as image:
-                self._original_image = image.convert("RGBA")
-        except OSError as error:
-            self.message.set(f"No se pudo cargar el mapa: {error}")
-            return
-        self._files = files
-        self.message.set(f"{track}{' / ' + configuration if configuration else ''}")
-        self._render()
+        self._image_id = self._marker_id = None
+        self.canvas.delete("all")
+        key = self._track_key
+        name = (track or "circuito desconocido") + (" / " + configuration if configuration else "")
+
+        def load():
+            files = self.locator.locate(track, configuration)
+            if files is None:
+                return None, None, f"Mapa no disponible para {name}"
+            if Image is None:
+                return None, None, "Para mostrar el mapa instala las dependencias del proyecto (Pillow)."
+            try:
+                with Image.open(files.image_path) as image:
+                    return files, image.convert("RGBA"), name
+            except OSError as error:
+                return None, None, f"No se pudo cargar el mapa: {error}"
+
+        def loaded(result):
+            if key == self._track_key:
+                self._files, self._original_image, message = result
+                self.message.set(message)
+                self.update_telemetry(*self._latest)
+
+        if self._background:
+            self._background(load, loaded)
+        else:
+            loaded(load())
 
     def _render(self, _event=None) -> None:
-        self.canvas.delete("all")
-        if self._original_image is None:
+        if self._original_image is None or (hasattr(self.canvas, "winfo_ismapped") and not self.canvas.winfo_ismapped()):
             return
         canvas_width = max(self.canvas.winfo_width() - 24, 1)
         canvas_height = max(self.canvas.winfo_height() - 24, 1)
@@ -265,15 +298,44 @@ class TrackMapView(ttk.Frame):
         display_size = (max(1, round(image_width * self._scale)),
                         max(1, round(image_height * self._scale)))
         if display_size != self._scaled_size:
-            resized = self._original_image.resize(display_size, Image.Resampling.LANCZOS)
-            self._display_image = ImageTk.PhotoImage(resized, master=self)
-            self._scaled_size = display_size
+            if self._resize_pending:
+                return
+            original = self._original_image
+            self._resize_pending = True
+
+            def resized(image):
+                self._resize_pending = False
+                if original is self._original_image:
+                    self._display_image = ImageTk.PhotoImage(image, master=self)
+                    self._scaled_size = display_size
+                    if self._image_id:
+                        self.canvas.itemconfigure(self._image_id, image=self._display_image)
+                self._render()
+
+            def resize():
+                return original.resize(display_size, Image.Resampling.LANCZOS)
+
+            if self._background:
+                self._background(resize, resized)
+            else:
+                resized(resize())
+            return
         left = (self.canvas.winfo_width() - display_size[0]) // 2
         top = (self.canvas.winfo_height() - display_size[1]) // 2
-        self.canvas.create_image(left, top, anchor="nw", image=self._display_image)
+        if not getattr(self, "_image_id", None):
+            self._image_id = self.canvas.create_image(left, top, anchor="nw", image=self._display_image)
+        elif self._origin != (left, top):
+            self.canvas.coords(self._image_id, left, top)
+        self._origin = left, top
         if self._map_position is not None:
             marker_x = left + self._map_position[0] * display_size[0] / image_width
             marker_y = top + self._map_position[1] * display_size[1] / image_height
             radius = 8
-            self.canvas.create_oval(marker_x - radius, marker_y - radius, marker_x + radius, marker_y + radius,
-                                   fill="#ff3b30", outline="#ffffff", width=2)
+            bounds = marker_x - radius, marker_y - radius, marker_x + radius, marker_y + radius
+            if getattr(self, "_marker_id", None):
+                self.canvas.coords(self._marker_id, *bounds)
+            else:
+                self._marker_id = self.canvas.create_oval(*bounds, fill="#ff3b30", outline="#ffffff", width=2)
+        elif getattr(self, "_marker_id", None):
+            self.canvas.delete(self._marker_id)
+            self._marker_id = None
