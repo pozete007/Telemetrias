@@ -1,15 +1,42 @@
 # AC Telemetry
 
-Aplicación de escritorio para un sistema de telemetría de Assetto Corsa.
+AC Telemetry permite seguir la telemetría de **Assetto Corsa** en tiempo real y comparar vueltas guardadas. Se puede usar desde la aplicación de escritorio para Windows o desde el navegador.
 
-## Qué incluye
+[Arranque rápido](#arranque-rápido) · [Configurar ACTiming](#tiempos) · [Captura y rendimiento](#captura-y-rendimiento)
 
-- Lectura del mapa de memoria compartida `Local\\acpmf_physics` en Windows.
-- Modo simulación para probar el sistema sin tener Assetto Corsa abierto.
-- Aplicación nativa de Windows con ventana de datos en tiempo real.
-- Servidor HTTP opcional con `--web` para futuras integraciones.
-- Gráficas históricas en tiempo real de acelerador, freno, RPM y marcha en el escritorio y el dashboard web; la marcha se representa como una señal escalonada.
-- Pantalla Track Map con los mapas originales de Assetto Corsa y posición del coche en vivo.
+## Capturas de pantalla
+
+Las cuatro primeras capturas del panel web usan datos reales de una sesión guardada en **Silverstone GP** con un **McLaren 650S GT3**. La clasificación de pilotos utiliza el modo de demostración. Pulsa cualquier imagen para verla a 1920 × 1080.
+
+### En vivo
+
+Las seis gráficas muestran velocidad, giro del volante, acelerador, freno, régimen del motor y marcha en función de la distancia recorrida. La captura reproduce las 16.277 muestras de la segunda vuelta, justo antes de cruzar la meta.
+
+![Panel en vivo al final de la segunda vuelta con los seis canales de telemetría](docs/screenshots/en-vivo.png)
+
+### Análisis
+
+El selector lateral permite superponer vueltas y consultar sus tiempos. La vuelta 3, en rosa, fue **9,135 segundos** más rápida que la vuelta 2, en azul. El zoom sincronizado permite comparar las frenadas y los cambios de marcha en el mismo tramo.
+
+![Comparación en Silverstone de la vuelta 3 en 02:34.082 y la vuelta 2 en 02:43.217, con ambas seleccionadas en el panel lateral](docs/screenshots/analisis.png)
+
+### Track Map
+
+El punto rojo indica la posición registrada del coche durante la tercera vuelta. La aplicación sitúa el vehículo sobre el mapa original de la variante GP de Silverstone.
+
+![Trazado completo de Silverstone GP con la posición del McLaren marcada en rojo](docs/screenshots/track-map.png)
+
+### Neumáticos
+
+El monitor muestra la temperatura de cada neumático y los intervalos de color para el compuesto montado. En esta muestra, el trasero izquierdo alcanza 115,7 °C y aparece en rojo, mientras que el derecho está en la zona óptima a 94,4 °C.
+
+![Monitor de neumáticos Slick Medium con los delanteros en azul y los traseros en rojo y verde](docs/screenshots/neumaticos.png)
+
+### Tiempos y clasificación
+
+La tabla reúne los tres sectores, la última vuelta, la mejor marca, las diferencias con el líder y con el piloto anterior, el compuesto y su edad en vueltas. Como las sesiones guardadas solo contienen datos del coche propio, esta captura usa `--simulate` para mostrar una carrera en Monza con diez pilotos ficticios.
+
+![Clasificación de demostración con diez pilotos en Monza, tiempos por sector, diferencias y compuestos](docs/screenshots/tiempos.png)
 
 ## Arranque rápido
 
@@ -22,7 +49,7 @@ python -m ac_telemetry --simulate
 
 Se abrirá la aplicación de escritorio. Para usar el dashboard web opcional: `python -m ac_telemetry --simulate --web`.
 
-Con Assetto Corsa abierto y el plugin de shared memory activo:
+Con Assetto Corsa abierto y el plugin de memoria compartida activo, la aplicación lee la telemetría de `Local\\acpmf_physics` en Windows.
 
 ```powershell
 python -m ac_telemetry
